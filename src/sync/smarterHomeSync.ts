@@ -95,6 +95,10 @@ export class SmarterHomeSync {
     return this.sensorSync;
   }
 
+  public getAcSync(): AcSyncHandler {
+    return this.acSync;
+  }
+
   public getModelSync(): ModelSyncHandler {
     return this.modelSync;
   }

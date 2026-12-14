@@ -161,4 +161,28 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
       return reply.code(500).send({ error: (err as Error).message });
     }
   });
+
+  // POST /api/rooms/:id/ac/ir - Transmit Carrier AC IR command on room's ir_tx_gpio
+  server.post<{
+    Params: { id: string };
+    Body: { power: boolean; temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high'; protocol?: 'carrier_coolix' | 'carrier_ac64' };
+  }>('/api/rooms/:id/ac/ir', async (request, reply) => {
+    const { id: roomId } = request.params;
+    const body = request.body || { power: false };
+    try {
+      const result = syncGateway.getAcSync().sendRoomCarrierIr(roomId, {
+        power: Boolean(body.power),
+        temperature: body.temperature,
+        mode: body.mode,
+        fan: body.fan,
+        protocol: body.protocol,
+      });
+      if (!result) {
+        return reply.code(404).send({ error: `No IR transmitter GPIO (ir_tx_gpio) configured for room "${roomId}".` });
+      }
+      return { success: true, brand: 'carrier', result };
+    } catch (err) {
+      return reply.code(500).send({ error: (err as Error).message });
+    }
+  });
 };

@@ -1,7 +1,7 @@
-feat(sensors): add dual-pin (RX/TX) Raspberry Pi IR sensor driver and Supabase/MQTT sync
+feat(climate): integrate IRLingo v3.14.0 for Carrier AC IR encoding, profile-based RX decoding, and AC status syncback
 
-- Implement IrSensor (src/sensors/ir/index.ts) supporting RX GPIO input (active-low FC-51/TCRT5000 & active-high HC-SR501) and TX GPIO output
-- Register 'ir' and 'motion' in SensorRegistry with ir_triggered / ir_cleared event forwarding
-- Sync ir_rx_gpio, ir_tx_gpio, and ir_controller via home_states room_controllers in SensorSyncHandler, RoomCrudService, and rooms API routes
-- Forward IR alerts over MQTT, Supabase Realtime, and /api/pi/telemetry via TelemetrySyncHandler and SmarterHomeSync
-- Add unit tests in src/sensors/ir/__tests__/irSensor.test.ts
+- Vendor IRLingo v3.14.0 aarch64 binary and official Carrier profiles (hvac_carrier_mca.json, hvac_carrier_nqv.json) in vendor/irlingo/
+- Implement irlingoCodec.ts (encodeCarrierWithIrlingo via IRLingo CLI + decodeCarrierWithIrlingoProfile against hvac_carrier_mca.json symboldefinitions & feature bitmasks)
+- Wire IRLingo as the primary encoder in CarrierIrTransmitter (irlingo-lirc -> ir-ctl -> lgpio 38kHz -> simulated) and primary decoder in CarrierIrReceiver
+- Connect CarrierIrReceiver to AcSyncHandler to sync decoded Carrier AC status back to Supabase rooms.ac_power, MQTT, and /api/pi/telemetry (type: ir_ac_status)
+- Verify against all official hvac_carrier_mca.json real-world captures and TX->RX round-trip tests in carrierIrTransmitter.test.ts
