@@ -350,6 +350,14 @@ export class SmarterHomeSync {
       }
     });
 
+    this.registry.on('ir_triggered', async (event: any) => {
+      await this.telemetrySync.sendIrAlertToSmarterHome(event);
+    });
+
+    this.registry.on('ir_cleared', async (event: any) => {
+      await this.telemetrySync.sendIrAlertToSmarterHome(event);
+    });
+
     const bindCamera = (sensor: any) => {
       if (sensor && sensor.type === 'camera') {
         const roomId = sensor.config?.options?.roomId || sensor.config?.options?.room_id;

@@ -121,13 +121,13 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
   // POST /api/rooms/:id/sensors - Configure hardware sensors & GPIO pins for a room
   server.post<{
     Params: { id: string };
-    Body: { light_gpio?: number | null; temp_gpio?: number | null; ac_gpio?: number | null };
+    Body: { light_gpio?: number | null; temp_gpio?: number | null; ac_gpio?: number | null; ir_gpio?: number | null; ir_rx_gpio?: number | null; ir_tx_gpio?: number | null; ir_controller?: string };
   }>('/api/rooms/:id/sensors', async (request, reply) => {
     const { id: roomId } = request.params;
-    const { light_gpio, temp_gpio, ac_gpio } = request.body || {};
+    const { light_gpio, temp_gpio, ac_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller } = request.body || {};
     try {
       const sensorSync = syncGateway.getSensorSync();
-      await sensorSync.configureRoomSensors(roomId, { light_gpio, temp_gpio, ac_gpio });
+      await sensorSync.configureRoomSensors(roomId, { light_gpio, temp_gpio, ac_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller });
       await syncGateway.syncRoomsFromSupabase();
       const rooms = await syncGateway.getRooms();
       return {
@@ -143,15 +143,15 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
 
   // POST /api/pins/assign - Assign or reassign a room's hardware sensor to a GPIO pin
   server.post<{
-    Body: { roomId: string; property: 'light_gpio' | 'temp_gpio' | 'ac_gpio'; bcmGpio: number | null };
+    Body: { roomId: string; property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio'; bcmGpio: number | null; controller?: string };
   }>('/api/pins/assign', async (request, reply) => {
-    const { roomId, property, bcmGpio } = request.body || {};
+    const { roomId, property, bcmGpio, controller } = request.body || {};
     if (!roomId || !property) {
       return reply.code(400).send({ error: 'roomId and property are required.' });
     }
     try {
       const sensorSync = syncGateway.getSensorSync();
-      await sensorSync.assignRoomSensor(roomId, property, bcmGpio);
+      await sensorSync.assignRoomSensor(roomId, property, bcmGpio, controller);
       return {
         success: true,
         pins: registry.getPinsWithAssignments(),

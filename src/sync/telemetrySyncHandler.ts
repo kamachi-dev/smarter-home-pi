@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SensorRegistry } from '../sensors/registry.js';
-import { FaceDetectionPayload, TemperatureReading } from '../types/index.js';
+import { FaceDetectionPayload, IrReading, TemperatureReading } from '../types/index.js';
+import { IrSensorEvent } from '../sensors/ir/index.js';
 import { config } from '../config/env.js';
 import { MqttBridgeService } from './mqttBridge.js';
 
@@ -30,6 +31,8 @@ export class TelemetrySyncHandler {
     const sensorList = Object.values(readings);
 
     const tempReading = sensorList.find(r => r.sensorType === 'temperature') as TemperatureReading | undefined;
+    const irReadings = sensorList.filter(r => r.sensorType === 'ir') as IrReading[];
+    const anyIrDetected = irReadings.some(r => r.detected);
     const camSensor = this.registry.getAllSensors().find(s => s.type === 'camera');
     const faceState: FaceDetectionPayload | null = camSensor && 'getFaceDetection' in camSensor 
       ? (camSensor as any).getFaceDetection() 
@@ -46,8 +49,21 @@ export class TelemetrySyncHandler {
       telemetry: {
         temperature: tempReading?.temperatureC ?? null,
         humidity: tempReading?.humidityPct ?? null,
-        motionDetected: motionState?.hasMotion ?? false,
+        motionDetected: Boolean(motionState?.hasMotion || anyIrDetected),
         motionScore: motionState?.score ?? 0,
+        irDetected: anyIrDetected,
+        irSensors: irReadings.map(r => ({
+          sensorId: r.sensorId,
+          detected: r.detected,
+          bcmGpio: r.bcmGpio,
+          txBcmGpio: r.txBcmGpio,
+          txActive: r.txActive,
+          roomId: r.roomId,
+          roomName: r.roomName,
+          model: r.model,
+          triggerCount: r.triggerCount,
+          lastTriggeredAt: r.lastTriggeredAt
+        })),
         faceDetection: faceState ? {
           detected: faceState.detected,
           status: faceState.status,
@@ -192,5 +208,91 @@ export class TelemetrySyncHandler {
     }
 
     return supabaseHandled;
+  }
+
+  public async sendIrAlertToSmarterHome(event: IrSensorEvent): Promise<boolean> {
+    const isoNow = event.timestamp || new Date().toISOString();
+    const payload = {
+      source: 'raspberry-pi-ir',
+      type: 'ir_alert',
+      sensorId: event.sensorId,
+      sensorName: event.sensorName,
+      data: {
+        detected: event.detected,
+        rawValue: event.rawValue,
+        bcmGpio: event.bcmGpio,
+        txBcmGpio: event.txBcmGpio,
+        txActive: event.txActive,
+        roomId: event.roomId || null,
+        location: event.roomName || event.sensorName || 'Room IR Sensor',
+        model: event.model,
+        triggerCount: event.triggerCount,
+        timestamp: isoNow
+      }
+    };
+
+    // Publish live MQTT telemetry so web clients get instant updates
+    if (config.smarterHomeToken) {
+      MqttBridgeService.getInstance().broadcastLocalTelemetry(config.smarterHomeToken, {
+        ...payload,
+        telemetry: {
+          irDetected: event.detected,
+          motionDetected: event.detected
+        },
+        sensors: {
+          [event.sensorId]: {
+            sensorId: event.sensorId,
+            sensorType: 'ir',
+            detected: event.detected,
+            bcmGpio: event.bcmGpio,
+            txBcmGpio: event.txBcmGpio,
+            txActive: event.txActive,
+            roomId: event.roomId,
+            roomName: event.roomName || event.sensorName,
+            model: event.model,
+            triggerCount: event.triggerCount,
+            timestamp: isoNow
+          }
+        }
+      });
+    }
+
+    let supabaseHandled = false;
+    if (this.supabase) {
+      try {
+        const homeId = await this.getLinkedHomeId();
+        if (homeId) {
+          this.supabase
+            .channel(`home-security-${homeId}`)
+            .send({
+              type: 'broadcast',
+              event: 'ir_alert',
+              payload
+            })
+            .catch(() => {});
+        }
+        supabaseHandled = true;
+      } catch {}
+    }
+
+    let httpHandled = false;
+    if (config.smarterHomeApiUrl && Boolean(config.smarterHomeApiUrl)) {
+      try {
+        const targetUrl = `${config.smarterHomeApiUrl.replace(/\/$/, '')}/api/pi/telemetry`;
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-pi-token': config.smarterHomeToken,
+            'x-pi-api-key': config.smarterHomeApiKey
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(2500)
+        });
+        if (res.ok) httpHandled = true;
+      } catch {}
+    }
+
+    return supabaseHandled || httpHandled;
   }
 }

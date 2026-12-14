@@ -28,7 +28,8 @@ export function getSensorModalHtml(): string {
             <option value="relay">12V Light Switch Relay (Active-Low)</option>
             <option value="temperature">Temperature &amp; Humidity (DHT11/DHT22/DS18B20)</option>
             <option value="camera">Camera with Face Recognition (CSI/USB)</option>
-            <option value="motion">PIR Motion Detector</option>
+            <option value="ir">IR Proximity / Obstacle Sensor (FC-51 / TCRT5000)</option>
+            <option value="motion">PIR Motion Detector (HC-SR501)</option>
             <option value="door">Door / Window Magnetic Reed Switch</option>
             <option value="gas">MQ2 Gas / Smoke Sensor</option>
           </select>

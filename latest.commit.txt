@@ -1,5 +1,7 @@
-refactor(lighting): simplify lighting controls to instant on/off switches
+feat(sensors): add dual-pin (RX/TX) Raspberry Pi IR sensor driver and Supabase/MQTT sync
 
-- Removed light brightness dimmer sliders, color temperature controls, quick preset scenes, and bulb health diagnostics.
-- Refactored `LightsControl.jsx` on the Dashboard into a clean, minimalist on/off switch interface with a master "All On / All Off" toggle.
-- Refactored `LightingStudio` (`/lighting`) to focus on streamlined per-room relay switches, live illuminated status indicators, and master power control.
+- Implement IrSensor (src/sensors/ir/index.ts) supporting RX GPIO input (active-low FC-51/TCRT5000 & active-high HC-SR501) and TX GPIO output
+- Register 'ir' and 'motion' in SensorRegistry with ir_triggered / ir_cleared event forwarding
+- Sync ir_rx_gpio, ir_tx_gpio, and ir_controller via home_states room_controllers in SensorSyncHandler, RoomCrudService, and rooms API routes
+- Forward IR alerts over MQTT, Supabase Realtime, and /api/pi/telemetry via TelemetrySyncHandler and SmarterHomeSync
+- Add unit tests in src/sensors/ir/__tests__/irSensor.test.ts

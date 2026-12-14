@@ -35,9 +35,11 @@ export class RoomCrudService {
     light_gpio?: number | null;
     temp_gpio?: number | null;
     ac_gpio?: number | null;
+    ir_gpio?: number | null;
     light_controller?: string;
     temp_controller?: string;
     ac_controller?: string;
+    ir_controller?: string;
   }): Promise<any> {
     const supabase = this.getSupabase();
     if (!supabase) throw new Error('Supabase client is not connected.');
@@ -83,7 +85,7 @@ export class RoomCrudService {
       throw new Error(`Failed to create room in Supabase: ${error.message}`);
     }
 
-    if (data && (roomData.light_controller || roomData.temp_controller || roomData.ac_controller)) {
+    if (data && (roomData.light_controller || roomData.temp_controller || roomData.ac_controller || roomData.ir_controller || roomData.ir_gpio !== undefined)) {
       try {
         let q = supabase.from('home_states').select('value').eq('key', 'room_controllers');
         if (homeId) q = q.eq('home_id', homeId);
@@ -97,7 +99,9 @@ export class RoomCrudService {
             [data.id]: {
               light_controller: roomData.light_controller || 'main',
               temp_controller: roomData.temp_controller || 'main',
-              ac_controller: roomData.ac_controller || 'main'
+              ac_controller: roomData.ac_controller || 'main',
+              ir_controller: roomData.ir_controller || 'main',
+              ...(roomData.ir_gpio !== undefined ? { ir_gpio: roomData.ir_gpio } : {})
             }
           },
           updated_at: new Date().toISOString()
@@ -140,10 +144,17 @@ export class RoomCrudService {
     }
     delete payload.camera_type;
 
-    const hasControllerUpdates = updates.light_controller !== undefined || updates.temp_controller !== undefined || updates.ac_controller !== undefined;
+    const hasControllerUpdates =
+      updates.light_controller !== undefined ||
+      updates.temp_controller !== undefined ||
+      updates.ac_controller !== undefined ||
+      updates.ir_controller !== undefined ||
+      updates.ir_gpio !== undefined;
     delete payload.light_controller;
     delete payload.temp_controller;
     delete payload.ac_controller;
+    delete payload.ir_controller;
+    delete payload.ir_gpio;
 
     const { data, error } = await supabase.from('rooms').update(payload).eq('id', roomId).select().single();
     if (error) {
@@ -166,7 +177,9 @@ export class RoomCrudService {
               ...(currentMap[roomId] || {}),
               ...(updates.light_controller !== undefined ? { light_controller: updates.light_controller } : {}),
               ...(updates.temp_controller !== undefined ? { temp_controller: updates.temp_controller } : {}),
-              ...(updates.ac_controller !== undefined ? { ac_controller: updates.ac_controller } : {})
+              ...(updates.ac_controller !== undefined ? { ac_controller: updates.ac_controller } : {}),
+              ...(updates.ir_controller !== undefined ? { ir_controller: updates.ir_controller } : {}),
+              ...(updates.ir_gpio !== undefined ? { ir_gpio: updates.ir_gpio } : {})
             }
           },
           updated_at: new Date().toISOString()

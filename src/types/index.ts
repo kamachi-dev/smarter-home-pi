@@ -1,4 +1,4 @@
-export type SensorType = 'temperature' | 'camera' | 'motion' | 'light' | 'door' | 'gas' | 'relay';
+export type SensorType = 'temperature' | 'camera' | 'motion' | 'ir' | 'light' | 'door' | 'gas' | 'relay';
 
 export type PinCapability = 'GPIO' | 'POWER_3V3' | 'POWER_5V' | 'GROUND' | 'I2C_SDA' | 'I2C_SCL' | 'SPI_MOSI' | 'SPI_MISO' | 'SPI_SCLK' | 'SPI_CE0' | 'SPI_CE1' | 'UART_TX' | 'UART_RX' | 'PWM';
 
@@ -25,7 +25,7 @@ export interface SupabaseSensorMapping {
   pinName: string;
   roomId: string;
   roomName: string;
-  property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | string;
+  property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio' | string;
   controller?: string;
   state?: any;
   reading?: any;
@@ -116,7 +116,22 @@ export interface RelayReading extends BaseReading {
   roomId?: string;
 }
 
-export type SensorReading = TemperatureReading | CameraReading | RelayReading | (BaseReading & Record<string, any>);
+export interface IrReading extends BaseReading {
+  sensorType: 'ir';
+  detected: boolean;
+  rawValue: 0 | 1;
+  activeLow: boolean;
+  model: 'FC-51' | 'HC-SR501' | 'TCRT5000' | 'generic';
+  bcmGpio?: number;
+  txBcmGpio?: number;
+  txActive?: boolean;
+  roomId?: string;
+  roomName?: string;
+  lastTriggeredAt?: string | null;
+  triggerCount: number;
+}
+
+export type SensorReading = TemperatureReading | CameraReading | RelayReading | IrReading | (BaseReading & Record<string, any>);
 
 export interface EnrolledPerson {
   id: string;
@@ -163,6 +178,10 @@ export interface RoomRecord {
   light_gpio?: number | null;
   temp_gpio?: number | null;
   ac_gpio?: number | null;
+  ir_gpio?: number | null;
+  ir_rx_gpio?: number | null;
+  ir_tx_gpio?: number | null;
+  ir_controller?: string | null;
   lights_power?: boolean;
   lights_brightness?: number | null;
   temperature?: number | null;

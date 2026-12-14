@@ -4,6 +4,7 @@ import { BaseSensor } from './base.js';
 import { TemperatureSensor } from './temperature/index.js';
 import { CameraSensor } from './camera/index.js';
 import { RelaySensor } from './relay/index.js';
+import { IrSensor } from './ir/index.js';
 import { SensorConfig, SensorReading, SensorType, RPiPin, AssignedSensorSummary } from '../types/index.js';
 import { RPI_40_PIN_HEADER, getPinByNumber, getPinByBcmGpio } from '../hardware/pinout.js';
 import { config } from '../config/env.js';
@@ -115,6 +116,10 @@ export class SensorRegistry extends EventEmitter {
       case 'relay':
         sensorInstance = new RelaySensor(cfg);
         break;
+      case 'ir':
+      case 'motion':
+        sensorInstance = new IrSensor(cfg);
+        break;
       default:
         throw new Error(`Unsupported sensor type: ${cfg.type}`);
     }
@@ -133,6 +138,15 @@ export class SensorRegistry extends EventEmitter {
           sensorName: sensorInstance.name,
           ...detection
         });
+      });
+    }
+
+    if (sensorInstance instanceof IrSensor) {
+      sensorInstance.on('ir_triggered', (event) => {
+        this.emit('ir_triggered', event);
+      });
+      sensorInstance.on('ir_cleared', (event) => {
+        this.emit('ir_cleared', event);
       });
     }
 
@@ -198,6 +212,14 @@ export class SensorRegistry extends EventEmitter {
           let state: any = undefined;
           if (sensor instanceof RelaySensor) {
             state = { power: sensor.getPower() };
+          } else if (sensor instanceof IrSensor) {
+            state = {
+              detected: sensor.getDetected(),
+              txBcmGpio: sensor.getTxBcmGpio(),
+              txActive: sensor.isTransmitterEnabled(),
+              triggerCount: sensor.getTriggerCount(),
+              lastTriggeredAt: sensor.getLastTriggeredAt()
+            };
           } else if (reading && 'temperatureC' in reading) {
             state = { temperature: reading.temperatureC, humidity: reading.humidityPct };
           }
