@@ -249,6 +249,47 @@ export function getDashboardHtmlTemplate(script: string): string {
 
         </div>
 
+        <!-- Carrier Air Conditioner Test Switch (Synced with Smarter Home Climate Page) -->
+        <div class="glass-panel p-5 rounded-2xl space-y-3.5 border border-sky-500/25 bg-gradient-to-br from-sky-950/20 to-stone-900/50">
+          <div class="flex flex-wrap justify-between items-center gap-2 border-b border-stone-800 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="p-2 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v18m0-18l-3 3m3-3l3 3m-3 15l-3-3m3 3l3-3M3 12h18M3 12l3-3m-3 3l3 3m15-3l-3-3m3 3l-3 3"></path>
+                </svg>
+              </div>
+              <div>
+                <h2 class="text-sm font-bold text-white tracking-wide">Carrier AC Test Switch (IR TX + Relay)</h2>
+                <p class="text-[10px] text-stone-400">Synced with Smarter Home Climate page &amp; logs [IR-TX] on server console</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="ac-test-temp" class="bg-stone-950 border border-stone-800 text-stone-200 text-[11px] font-mono rounded-lg px-2 py-1 focus:outline-none focus:border-sky-500">
+                <option value="18">18°C</option>
+                <option value="20">20°C</option>
+                <option value="22">22°C</option>
+                <option value="23">23°C</option>
+                <option value="24" selected>24°C</option>
+                <option value="25">25°C</option>
+                <option value="26">26°C</option>
+              </select>
+              <select id="ac-test-mode" class="bg-stone-950 border border-stone-800 text-stone-200 text-[11px] font-mono rounded-lg px-2 py-1 focus:outline-none focus:border-sky-500">
+                <option value="cool" selected>COOL</option>
+                <option value="dry">DRY</option>
+                <option value="auto">AUTO</option>
+                <option value="fan">FAN</option>
+                <option value="heat">HEAT</option>
+              </select>
+              <button id="ac-master-test-btn" onclick="toggleMasterAcTest()" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-stone-800 border border-stone-700 text-stone-200 hover:bg-sky-500/20 hover:border-sky-500/40 hover:text-sky-300 transition-all active:scale-95">
+                AC OFF
+              </button>
+            </div>
+          </div>
+          <div id="ac-test-rooms-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <p class="text-stone-500 font-mono text-[11px]">Loading rooms...</p>
+          </div>
+        </div>
+
         <!-- Smarter Home Cloud Link & Permanent Token Integration Card -->
         <div class="glass-panel p-5 rounded-2xl space-y-3 border border-sky-500/20 bg-gradient-to-r from-sky-950/20 to-stone-900/40">
           <div class="flex justify-between items-center">

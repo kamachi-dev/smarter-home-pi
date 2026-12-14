@@ -1,3 +1,17 @@
+// Silence all noisy server console output except [IR-TX] transmit logs so the terminal stays clean
+if (process.env.NODE_ENV !== 'test') {
+  const originalLog = console.log.bind(console);
+  const noop = () => {};
+  console.log = (...args: any[]) => {
+    if (typeof args[0] === 'string' && args[0].startsWith('[IR-TX]')) {
+      originalLog(...args);
+    }
+  };
+  console.info = noop;
+  console.warn = noop;
+  console.debug = noop;
+}
+
 import fastify from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
@@ -13,7 +27,7 @@ import { GpioManager } from './hardware/gpio.js';
 
 async function bootstrap() {
   const app = fastify({
-    logger: true
+    logger: false
   });
 
   // Enable CORS
@@ -39,25 +53,17 @@ async function bootstrap() {
   const gpio = GpioManager.getInstance();
   const registry = SensorRegistry.getInstance();
   const syncGateway = SmarterHomeSync.getInstance();
-  const mqttBridge = MqttBridgeService.getInstance(registry, () => syncGateway.getLinkedHomeId());
-
-  console.log('====================================================');
-  console.log('  🚀 Smarter Home Pi - Controller Server Online     ');
-  console.log(`  📍 Environment: ${gpio.isHardwareMode() ? 'Native RPi' : 'Simulated / Virtual'}`);
-  console.log(`  🌐 Dashboard:   http://${config.host}:${config.port}`);
-  console.log(`  🔄 Bridge Target: ${config.smarterHomeApiUrl}`);
-  console.log('====================================================');
+  MqttBridgeService.getInstance(registry, () => syncGateway.getLinkedHomeId());
 
   try {
     await app.listen({ port: config.port, host: config.host });
   } catch (err) {
-    app.log.error(err);
+    process.stderr.write(`Fatal server listen error: ${(err as Error).message}\n`);
     process.exit(1);
   }
 
   // Graceful shutdown
   const shutdown = async () => {
-    console.log('\n[Server] Shutting down gracefully...');
     for (const sensor of registry.getAllSensors()) {
       await sensor.cleanup();
     }
@@ -71,6 +77,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch(err => {
-  console.error('Fatal initialization error:', err);
+  process.stderr.write(`Fatal initialization error: ${(err as Error).message}\n`);
   process.exit(1);
 });

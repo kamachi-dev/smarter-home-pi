@@ -264,4 +264,71 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
       }
     }
   });
+
+  it('transmits updated Carrier IR commands when acTemp, acMode, or fanSpeed change on Climate page', async () => {
+    const mockSupabase: any = {
+      from: (table: string) => {
+        if (table === 'home_states') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: {
+                      value: {
+                        'room-on': { ac_controller: 'main', ir_controller: 'main', ir_tx_gpio: 23 },
+                        'room-off': { ac_controller: 'main', ir_controller: 'main', ir_tx_gpio: 24 },
+                      },
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return {};
+      },
+    };
+
+    const handler = new AcSyncHandler({
+      supabase: mockSupabase,
+      registry: { getSensor: () => undefined, getAllSensors: () => [], registerSensor: async () => ({}) } as any,
+      getLinkedHomeId: async () => 'home-1',
+    });
+
+    await handler.syncRoomsAc([
+      { id: 'room-on', name: 'Living Room', ac_gpio: null, ac_power: true },
+      { id: 'room-off', name: 'Guest Room', ac_gpio: null, ac_power: false },
+    ]);
+
+    // Changing thermostat to 20°C should only transmit to room-on (GPIO 23), not room-off (GPIO 24)
+    const sentTemp = handler.handleClimateStateUpdate('acTemp', 20);
+    assert.equal(sentTemp, 1);
+    const lastAfterTemp = CarrierIrTransmitter.getInstance().getStats().lastResult;
+    assert.equal(lastAfterTemp?.txBcmGpio, 23);
+    assert.equal(lastAfterTemp?.encoder, 'irlingo');
+    assert.equal(lastAfterTemp?.signal.options.temperature, 20);
+
+    // Changing mode to 'dry' and fanSpeed to 'medium' should re-transmit with updated Carrier code
+    const sentMode = handler.handleClimateStateUpdate('acMode', 'dry');
+    assert.equal(sentMode, 1);
+    assert.equal(CarrierIrTransmitter.getInstance().getStats().lastResult?.signal.options.mode, 'dry');
+
+    const sentFan = handler.handleClimateStateUpdate('fanSpeed', 'medium');
+    assert.equal(sentFan, 1);
+    assert.equal(CarrierIrTransmitter.getInstance().getStats().lastResult?.signal.options.fan, 'med');
+
+    // Verify local dashboard AC test switch (toggleRoomAcWithSync OFF) transmits Carrier OFF (0xB27BE0)
+    const toggleOff = await handler.toggleRoomAcWithSync('room-on', false);
+    assert.equal(toggleOff.success, true);
+    assert.equal(toggleOff.power, false);
+    assert.equal(CarrierIrTransmitter.getInstance().getStats().lastResult?.signal.hexCode, '0xB27BE0');
+
+    // Verify master AC test switch (setAllRoomsAcPower OFF) updates all rooms
+    const masterOff = await handler.setAllRoomsAcPower(false);
+    assert.equal(masterOff.success, true);
+    assert.equal(masterOff.power, false);
+    assert.ok(masterOff.updatedRooms.includes('room-on'));
+  });
 });

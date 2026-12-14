@@ -185,4 +185,44 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
       return reply.code(500).send({ error: (err as Error).message });
     }
   });
+
+  // POST /api/rooms/:id/ac/power - Toggle a single room's AC (Relay + Carrier IR TX + Supabase sync)
+  server.post<{
+    Params: { id: string };
+    Body: { power: boolean; temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' };
+  }>('/api/rooms/:id/ac/power', async (request, reply) => {
+    const { id: roomId } = request.params;
+    const body = request.body || { power: false };
+    try {
+      const result = await syncGateway.getAcSync().toggleRoomAcWithSync(roomId, Boolean(body.power), {
+        temperature: body.temperature,
+        mode: body.mode,
+        fan: body.fan,
+      });
+      await syncGateway.syncRoomsFromSupabase();
+      const rooms = await syncGateway.getRooms();
+      return { ...result, rooms };
+    } catch (err) {
+      return reply.code(500).send({ error: (err as Error).message });
+    }
+  });
+
+  // POST /api/ac/master - Master AC test switch for all rooms (Relay + Carrier IR TX + Supabase sync)
+  server.post<{
+    Body: { power: boolean; temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' };
+  }>('/api/ac/master', async (request, reply) => {
+    const body = request.body || { power: false };
+    try {
+      const result = await syncGateway.getAcSync().setAllRoomsAcPower(Boolean(body.power), {
+        temperature: body.temperature,
+        mode: body.mode,
+        fan: body.fan,
+      });
+      await syncGateway.syncRoomsFromSupabase();
+      const rooms = await syncGateway.getRooms();
+      return { ...result, rooms };
+    } catch (err) {
+      return reply.code(500).send({ error: (err as Error).message });
+    }
+  });
 };

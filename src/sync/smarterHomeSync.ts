@@ -166,8 +166,24 @@ export class SmarterHomeSync {
           this.lightingSync.handleBroadcastEvent('light_toggle', payload);
         })
         .on('broadcast', { event: 'set_lights' }, ({ payload }) => {
-          console.log('[SmarterHomeSync] Received broadcast set_lights on pi-rooms-sync:', payload);
           this.lightingSync.handleBroadcastEvent('set_lights', payload);
+        })
+        .on('broadcast', { event: 'ac_toggle' }, ({ payload }) => {
+          if (payload && typeof payload.power === 'boolean') {
+            this.acSync.handleRoomRecordUpdate({
+              id: payload.roomId,
+              name: payload.roomName,
+              ac_power: payload.power,
+              ac_gpio: payload.ac_gpio,
+              ir_tx_gpio: payload.ir_tx_gpio,
+              temperature: payload.temperature,
+            });
+          }
+        })
+        .on('broadcast', { event: 'ac_master_toggle' }, ({ payload }) => {
+          if (payload && typeof payload.power === 'boolean') {
+            this.acSync.handleClimateStateUpdate('acPower', payload.power);
+          }
         })
         .subscribe();
 
@@ -193,6 +209,8 @@ export class SmarterHomeSync {
           const record = payload.new as any;
           if (record?.key === 'room_controllers') {
             this.syncRoomsFromSupabase().catch(() => {});
+          } else if (record?.key && ['acTemp', 'acMode', 'fanSpeed', 'acPower'].includes(record.key)) {
+            this.acSync.handleClimateStateUpdate(record.key, record.value);
           }
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'lighting_states' }, (payload) => {

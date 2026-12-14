@@ -1,7 +1,7 @@
-feat(climate): integrate IRLingo v3.14.0 for Carrier AC IR encoding, profile-based RX decoding, and AC status syncback
+feat(climate): add local dashboard Carrier AC test switch, fix AC OFF sync, and clean server console to [IR-TX] logs only
 
-- Vendor IRLingo v3.14.0 aarch64 binary and official Carrier profiles (hvac_carrier_mca.json, hvac_carrier_nqv.json) in vendor/irlingo/
-- Implement irlingoCodec.ts (encodeCarrierWithIrlingo via IRLingo CLI + decodeCarrierWithIrlingoProfile against hvac_carrier_mca.json symboldefinitions & feature bitmasks)
-- Wire IRLingo as the primary encoder in CarrierIrTransmitter (irlingo-lirc -> ir-ctl -> lgpio 38kHz -> simulated) and primary decoder in CarrierIrReceiver
-- Connect CarrierIrReceiver to AcSyncHandler to sync decoded Carrier AC status back to Supabase rooms.ac_power, MQTT, and /api/pi/telemetry (type: ir_ac_status)
-- Verify against all official hvac_carrier_mca.json real-world captures and TX->RX round-trip tests in carrierIrTransmitter.test.ts
+- Silence all non-[IR-TX] server console logs and disable Fastify request logger in src/index.ts so only [IR-TX] transmit logs print on the server terminal
+- Format CarrierIrTransmitter output with clean [IR-TX] server console line showing GPIO, power, temp, mode, fan, hex, pulses, encoder, and backend
+- Add Carrier AC Test Switch (Master + per-room switches, temp/mode selectors) to local Pi dashboard (html.ts, acControlScript.ts, clientScript.ts) backed by POST /api/rooms/:id/ac/power and POST /api/ac/master
+- Fix AC OFF/ON sync across AcSyncHandler (relays + Carrier IR + Supabase rooms.ac_power + home_states.acPower) and listen for ac_toggle / ac_master_toggle broadcasts in SmarterHomeSync
+- Add unit tests covering Climate thermostat/mode/fan updates and AC OFF test switches

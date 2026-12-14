@@ -40,6 +40,7 @@ export const telemetryScript = `
     }
 
     function renderRoomsList() {
+      if (typeof window.renderAcTestPanel === 'function') window.renderAcTestPanel();
       const container = document.getElementById('rooms-camera-grid');
       if (!container) return;
       container.innerHTML = '';

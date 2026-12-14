@@ -131,11 +131,11 @@ export class CarrierIrTransmitter {
     };
     this.lastResult = result;
 
-    console.log(
-      `[CarrierIrTransmitter] Sent Carrier AC IR (${signal.options.power ? 'ON' : 'OFF'}, ` +
-      `${signal.options.temperature}°C, ${signal.options.mode}) on GPIO ${txBcmGpio} ` +
-      `[encoder=${encoder}, hex=${signal.hexCode}, pulses=${signal.pulsesUs.length}, backend=${backend}]`
-    );
+    const txLine =
+      `[IR-TX] ${timestamp} | GPIO ${txBcmGpio} | Carrier AC ${signal.options.power ? 'ON' : 'OFF'} | ` +
+      `${signal.options.temperature}°C | mode=${signal.options.mode} | fan=${signal.options.fan} | ` +
+      `hex=${signal.hexCode} | pulses=${signal.pulsesUs.length} | encoder=${encoder} | backend=${backend}`;
+    console.log(txLine);
 
     return result;
   }

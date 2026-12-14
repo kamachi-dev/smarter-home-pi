@@ -33,6 +33,9 @@ export class AcSyncHandler {
   private irReceivers: Map<string, CarrierIrReceiver> = new Map(); // roomId -> CarrierIrReceiver
   private roomControllerMap: Map<string, RoomAcMapping> = new Map();
   private lastKnownAcPower: Map<string, boolean> = new Map();
+  private currentAcTemp: number = 24;
+  private currentAcMode: 'cool' | 'dry' | 'auto' | 'heat' | 'fan' = 'cool';
+  private currentFanSpeed: 'auto' | 'low' | 'med' | 'high' = 'auto';
 
   constructor(options: AcSyncOptions) {
     this.supabase = options.supabase;
@@ -353,6 +356,174 @@ export class AcSyncHandler {
     const mapped = this.roomControllerMap.get(roomIdentifier) || this.roomControllerMap.get(normalized);
     if (!mapped || mapped.irTxGpio === null) return false;
     return this.dispatchCarrierIr(roomIdentifier, mapped.irController, mapped.irTxGpio, command);
+  }
+
+  /**
+   * Handle Realtime updates to global Climate controls (`acTemp`, `acMode`, `fanSpeed`, `acPower`)
+   * from `home_states` so thermostat/mode/fan changes on the Climate page immediately transmit
+   * updated Carrier AC 38kHz IR commands to all rooms whose AC is ON (or all IR-enabled rooms on `acPower`).
+   */
+  public handleClimateStateUpdate(key: string, value: any): number {
+    let changed = false;
+
+    if (key === 'acTemp' && typeof value === 'number' && !isNaN(value)) {
+      const clamped = Math.max(17, Math.min(30, Math.round(value)));
+      if (clamped !== this.currentAcTemp) {
+        this.currentAcTemp = clamped;
+        changed = true;
+      }
+    } else if (key === 'acMode' && typeof value === 'string') {
+      const norm = value.toLowerCase() as 'cool' | 'dry' | 'auto' | 'heat' | 'fan';
+      if (['cool', 'dry', 'auto', 'heat', 'fan'].includes(norm) && norm !== this.currentAcMode) {
+        this.currentAcMode = norm;
+        changed = true;
+      }
+    } else if (key === 'fanSpeed' && typeof value === 'string') {
+      const lower = value.toLowerCase();
+      const mappedFan = (lower === 'medium' ? 'med' : lower) as 'auto' | 'low' | 'med' | 'high';
+      if (['auto', 'low', 'med', 'high'].includes(mappedFan) && mappedFan !== this.currentFanSpeed) {
+        this.currentFanSpeed = mappedFan;
+        changed = true;
+      }
+    } else if (key === 'acPower' && typeof value === 'boolean') {
+      changed = true;
+    }
+
+    if (!changed) return 0;
+
+    let sentCount = 0;
+    const visitedRooms = new Set<string>();
+
+    for (const [roomKey, mapping] of Array.from(this.roomControllerMap.entries())) {
+      const dedupeKey = `${mapping.roomName || roomKey}:${mapping.bcmGpio ?? 'none'}:${mapping.irTxGpio ?? 'none'}`;
+      if (visitedRooms.has(dedupeKey)) continue;
+
+      const isRoomOn = this.lastKnownAcPower.get(roomKey);
+      if (key === 'acPower') {
+        visitedRooms.add(dedupeKey);
+        this.lastKnownAcPower.set(roomKey, Boolean(value));
+        if (mapping.irTxGpio !== null) {
+          this.dispatchCarrierIr(roomKey, mapping.irController, mapping.irTxGpio, {
+            power: Boolean(value),
+            temperature: this.currentAcTemp,
+            mode: this.currentAcMode,
+            fan: this.currentFanSpeed,
+          });
+          sentCount += 1;
+        }
+        if (mapping.bcmGpio !== null) {
+          const relay = this.getRelayByGpio(mapping.bcmGpio);
+          if (relay) relay.setPower(Boolean(value), 'realtime_supabase');
+        }
+      } else if (isRoomOn === true && mapping.irTxGpio !== null) {
+        visitedRooms.add(dedupeKey);
+        this.dispatchCarrierIr(roomKey, mapping.irController, mapping.irTxGpio, {
+          power: true,
+          temperature: this.currentAcTemp,
+          mode: this.currentAcMode,
+          fan: this.currentFanSpeed,
+        });
+        sentCount += 1;
+      }
+    }
+
+    return sentCount;
+  }
+
+  /**
+   * Toggle a single room's AC (relay + Carrier IR TX) and persist to Supabase (`rooms.ac_power` + `home_states.acPower`)
+   * so both `smarter-home-pi` local dashboard and `smarter-home` Climate page stay 100% synced.
+   */
+  public async toggleRoomAcWithSync(
+    roomId: string,
+    power: boolean,
+    opts?: { temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' }
+  ): Promise<{ success: boolean; roomId: string; power: boolean; irResult: IrTransmitResult | boolean; relayUpdated: boolean }> {
+    const temp = typeof opts?.temperature === 'number' ? opts.temperature : this.currentAcTemp;
+    const mode = opts?.mode || this.currentAcMode;
+    const fan = opts?.fan || this.currentFanSpeed;
+
+    this.lastKnownAcPower.set(roomId, power);
+    const mapped = this.roomControllerMap.get(roomId);
+
+    let irResult: IrTransmitResult | boolean = false;
+    if (mapped && mapped.irTxGpio !== null) {
+      irResult = this.dispatchCarrierIr(roomId, mapped.irController, mapped.irTxGpio, {
+        power,
+        temperature: temp,
+        mode,
+        fan,
+      });
+    }
+
+    let relayUpdated = false;
+    if (mapped && mapped.bcmGpio !== null) {
+      if (this.isLocalController(mapped.controller)) {
+        const relay = this.getRelayByGpio(mapped.bcmGpio);
+        if (relay) {
+          relay.setPower(power, 'local_api');
+          relayUpdated = true;
+        }
+      } else if (config.smarterHomeToken) {
+        MqttBridgeService.getInstance().publishSubCommand(config.smarterHomeToken, mapped.controller, {
+          action: 'set_power',
+          property: 'ac_gpio',
+          roomId,
+          pin: mapped.bcmGpio,
+          txPin: mapped.irTxGpio,
+          brand: 'carrier',
+          power,
+        });
+        relayUpdated = true;
+      }
+    }
+
+    if (this.supabase) {
+      const now = new Date().toISOString();
+      try {
+        await this.supabase.from('rooms').update({ ac_power: power, updated_at: now }).eq('id', roomId);
+        const anyOn = Array.from(this.lastKnownAcPower.values()).some(Boolean);
+        const homeId = await this.getLinkedHomeId();
+        if (homeId) {
+          await this.supabase.from('home_states').upsert(
+            { home_id: homeId, key: 'acPower', value: anyOn, updated_at: now },
+            { onConflict: 'home_id,key' }
+          );
+        }
+      } catch {}
+    }
+
+    return { success: true, roomId, power, irResult, relayUpdated };
+  }
+
+  /**
+   * Master AC toggle for all rooms (local dashboard test switch & synced with smarter-home Climate page).
+   */
+  public async setAllRoomsAcPower(
+    power: boolean,
+    opts?: { temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' }
+  ): Promise<{ success: boolean; power: boolean; updatedRooms: string[] }> {
+    const updatedRooms: string[] = [];
+    const seen = new Set<string>();
+
+    for (const [key, mapping] of Array.from(this.roomControllerMap.entries())) {
+      // Only iterate primary room IDs (skip normalized name aliases)
+      const normName = mapping.roomName ? mapping.roomName.toLowerCase().replace(/[\s_-]/g, '') : '';
+      if (normName && key === normName && this.roomControllerMap.has(key)) {
+        // Check if another entry has the same roomName with a different key (UUID)
+        const hasOtherId = Array.from(this.roomControllerMap.entries()).some(
+          ([k, m]) => k !== key && m.roomName === mapping.roomName
+        );
+        if (hasOtherId) continue;
+      }
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      await this.toggleRoomAcWithSync(key, power, opts);
+      updatedRooms.push(key);
+    }
+
+    return { success: true, power, updatedRooms };
   }
 
   /**
