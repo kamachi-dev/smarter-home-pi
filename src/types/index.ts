@@ -25,7 +25,7 @@ export interface SupabaseSensorMapping {
   pinName: string;
   roomId: string;
   roomName: string;
-  property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio' | string;
+  property: 'light_gpio' | 'temp_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio' | string;
   controller?: string;
   state?: any;
   reading?: any;
@@ -177,7 +177,6 @@ export interface RoomRecord {
   camera_stream_url?: string | null;
   light_gpio?: number | null;
   temp_gpio?: number | null;
-  ac_gpio?: number | null;
   ir_gpio?: number | null;
   ir_rx_gpio?: number | null;
   ir_tx_gpio?: number | null;

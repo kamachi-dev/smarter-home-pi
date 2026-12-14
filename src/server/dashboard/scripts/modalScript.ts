@@ -64,7 +64,7 @@ export const modalScript = `
 
         // If attached to a Supabase Room, save directly into Supabase rooms table
         if (roomId && bcmGpio !== undefined && bcmGpio !== null) {
-          const prop = type === 'temperature' ? 'temp_gpio' : (type === 'relay' && name.toLowerCase().includes('ac')) ? 'ac_gpio' : 'light_gpio';
+          const prop = type === 'temperature' ? 'temp_gpio' : type === 'ir' ? 'ir_rx_gpio' : 'light_gpio';
           await fetch('/api/pins/assign', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -153,11 +153,13 @@ export const modalScript = `
 
       const lightSel = document.getElementById('room-gpio-light-select');
       const tempSel = document.getElementById('room-gpio-temp-select');
-      const acSel = document.getElementById('room-gpio-ac-select');
+      const irRxSel = document.getElementById('room-gpio-ir-rx-select');
+      const irTxSel = document.getElementById('room-gpio-ir-tx-select');
 
       if (lightSel) lightSel.innerHTML = buildOptions(room ? room.light_gpio : null);
       if (tempSel) tempSel.innerHTML = buildOptions(room ? room.temp_gpio : null);
-      if (acSel) acSel.innerHTML = buildOptions(room ? room.ac_gpio : null);
+      if (irRxSel) irRxSel.innerHTML = buildOptions(room ? (room.ir_rx_gpio ?? room.ir_gpio ?? null) : null);
+      if (irTxSel) irTxSel.innerHTML = buildOptions(room ? room.ir_tx_gpio : null);
     }
 
     function handleRoomSelectChange() {
@@ -185,11 +187,13 @@ export const modalScript = `
 
       const lightVal = document.getElementById('room-gpio-light-select').value;
       const tempVal = document.getElementById('room-gpio-temp-select').value;
-      const acVal = document.getElementById('room-gpio-ac-select').value;
+      const irRxVal = document.getElementById('room-gpio-ir-rx-select').value;
+      const irTxVal = document.getElementById('room-gpio-ir-tx-select').value;
 
       const light_gpio = lightVal !== '' ? parseInt(lightVal, 10) : null;
       const temp_gpio = tempVal !== '' ? parseInt(tempVal, 10) : null;
-      const ac_gpio = acVal !== '' ? parseInt(acVal, 10) : null;
+      const ir_rx_gpio = irRxVal !== '' ? parseInt(irRxVal, 10) : null;
+      const ir_tx_gpio = irTxVal !== '' ? parseInt(irTxVal, 10) : null;
 
       const saveBtn = document.getElementById('room-gpio-save-btn');
       if (saveBtn) {
@@ -201,7 +205,7 @@ export const modalScript = `
         const res = await fetch('/api/rooms/' + roomId + '/sensors', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ light_gpio, temp_gpio, ac_gpio })
+          body: JSON.stringify({ light_gpio, temp_gpio, ir_rx_gpio, ir_tx_gpio })
         });
 
         if (!res.ok) {

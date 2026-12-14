@@ -58,11 +58,24 @@ export function getRoomGpioModalHtml(): string {
           <div class="flex justify-between items-center mb-1">
             <label class="text-stone-400 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-purple-400"></span>
-              AC Power Relay Switch (GPIO)
+              AC IR Receiver RX (GPIO)
             </label>
-            <span class="text-[10px] font-mono text-purple-400">ac_gpio</span>
+            <span class="text-[10px] font-mono text-purple-400">ir_rx_gpio</span>
           </div>
-          <select id="room-gpio-ac-select" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-purple-500 font-mono text-xs">
+          <select id="room-gpio-ir-rx-select" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-purple-500 font-mono text-xs">
+            <option value="">-- Disconnected / No Sensor --</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label class="text-stone-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+              AC IR Transmitter TX (GPIO)
+            </label>
+            <span class="text-[10px] font-mono text-cyan-400">ir_tx_gpio</span>
+          </div>
+          <select id="room-gpio-ir-tx-select" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-cyan-500 font-mono text-xs">
             <option value="">-- Disconnected / No Sensor --</option>
           </select>
         </div>
@@ -208,9 +221,15 @@ export function getCreateRoomModalHtml(): string {
               </select>
             </div>
             <div>
-              <label class="block text-[11px] text-purple-300 mb-1">AC Power Relay (GPIO)</label>
-              <select id="create-room-ac-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-purple-500">
-                <option value="">-- No AC Relay Connected --</option>
+              <label class="block text-[11px] text-purple-300 mb-1">AC IR Receiver RX (GPIO)</label>
+              <select id="create-room-ir-rx-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-purple-500">
+                <option value="">-- No IR Receiver Connected --</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-cyan-300 mb-1">AC IR Transmitter TX (GPIO)</label>
+              <select id="create-room-ir-tx-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-cyan-500">
+                <option value="">-- No IR Transmitter Connected --</option>
               </select>
             </div>
           </div>
@@ -355,8 +374,12 @@ export function getEditRoomModalHtml(): string {
               <select id="edit-room-temp-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500"></select>
             </div>
             <div>
-              <label class="block text-[11px] text-purple-300 mb-1">AC Power Relay (GPIO)</label>
-              <select id="edit-room-ac-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-purple-500"></select>
+              <label class="block text-[11px] text-purple-300 mb-1">AC IR Receiver RX (GPIO)</label>
+              <select id="edit-room-ir-rx-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-purple-500"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-cyan-300 mb-1">AC IR Transmitter TX (GPIO)</label>
+              <select id="edit-room-ir-tx-gpio" class="w-full bg-stone-950 border border-stone-800 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-cyan-500"></select>
             </div>
           </div>
         </div>

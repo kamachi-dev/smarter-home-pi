@@ -58,7 +58,6 @@ export const telemetryScript = `
         const isRpiCam = room.camera_type === 'rpi' || room.camera_ip === 'rpi-camera' || Boolean(room.camera_stream_url && room.camera_stream_url.startsWith('rpicam'));
         const hasTemp = room.temp_gpio !== null && room.temp_gpio !== undefined && room.temp_gpio !== '';
         const hasLight = room.light_gpio !== null && room.light_gpio !== undefined && room.light_gpio !== '';
-        const hasAc = room.ac_gpio !== null && room.ac_gpio !== undefined && room.ac_gpio !== '';
         const camIp = room.camera_ip || '';
         const streamUrl = room.camera_stream_url || (camIp ? 'rtsp://' + (room.camera_username ? room.camera_username + ':***@' : '') + camIp + ':554/stream1' : '');
         const roomId = room.id;

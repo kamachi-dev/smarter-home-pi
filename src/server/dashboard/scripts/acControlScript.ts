@@ -30,7 +30,7 @@ export const acControlScript = `
 
       container.innerHTML = rooms.map(room => {
         const isOn = Boolean(room.ac_power);
-        const acPin = room.ac_gpio !== null && room.ac_gpio !== undefined ? 'Relay GPIO ' + room.ac_gpio : 'No Relay';
+        const rxPin = room.ir_rx_gpio !== null && room.ir_rx_gpio !== undefined ? 'IR RX GPIO ' + room.ir_rx_gpio : 'No IR RX';
         const txPin = room.ir_tx_gpio !== null && room.ir_tx_gpio !== undefined ? 'IR TX GPIO ' + room.ir_tx_gpio : 'No IR TX';
         const btnClass = isOn
           ? 'px-3 py-1 rounded-lg text-[11px] font-bold bg-sky-500/25 border border-sky-400/50 text-sky-300 hover:bg-red-500/25 hover:border-red-400/50 hover:text-red-300 transition-all'
@@ -39,7 +39,7 @@ export const acControlScript = `
           (isOn ? 'border-sky-500/40' : 'border-stone-850') + '">' +
           '<div class="min-w-0">' +
             '<div class="font-bold text-stone-100 truncate">' + escapeHtml(room.name || room.id) + '</div>' +
-            '<div class="text-[10px] font-mono text-stone-400 truncate">' + acPin + ' • ' + txPin + '</div>' +
+            '<div class="text-[10px] font-mono text-stone-400 truncate">' + rxPin + ' • ' + txPin + '</div>' +
           '</div>' +
           '<button onclick="toggleRoomAcTest(\\'' + room.id + '\\', ' + (!isOn) + ')" class="' + btnClass + '">' +
             (isOn ? 'ON' : 'OFF') +

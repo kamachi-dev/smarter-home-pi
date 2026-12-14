@@ -34,11 +34,11 @@ export class RoomCrudService {
     camera_enabled?: boolean;
     light_gpio?: number | null;
     temp_gpio?: number | null;
-    ac_gpio?: number | null;
     ir_gpio?: number | null;
+    ir_rx_gpio?: number | null;
+    ir_tx_gpio?: number | null;
     light_controller?: string;
     temp_controller?: string;
-    ac_controller?: string;
     ir_controller?: string;
   }): Promise<any> {
     const supabase = this.getSupabase();
@@ -71,7 +71,6 @@ export class RoomCrudService {
       camera_enabled: isNone ? false : (isRpi ? true : Boolean(roomData.camera_enabled || roomData.camera_ip)),
       light_gpio: roomData.light_gpio !== undefined ? roomData.light_gpio : null,
       temp_gpio: roomData.temp_gpio !== undefined ? roomData.temp_gpio : null,
-      ac_gpio: roomData.ac_gpio !== undefined ? roomData.ac_gpio : null,
       temperature: null,
       humidity: null,
       lights_power: false,
@@ -85,7 +84,15 @@ export class RoomCrudService {
       throw new Error(`Failed to create room in Supabase: ${error.message}`);
     }
 
-    if (data && (roomData.light_controller || roomData.temp_controller || roomData.ac_controller || roomData.ir_controller || roomData.ir_gpio !== undefined)) {
+    const resolvedIrRx = roomData.ir_rx_gpio !== undefined ? roomData.ir_rx_gpio : roomData.ir_gpio;
+    if (
+      data &&
+      (roomData.light_controller ||
+        roomData.temp_controller ||
+        roomData.ir_controller ||
+        resolvedIrRx !== undefined ||
+        roomData.ir_tx_gpio !== undefined)
+    ) {
       try {
         let q = supabase.from('home_states').select('value').eq('key', 'room_controllers');
         if (homeId) q = q.eq('home_id', homeId);
@@ -99,9 +106,9 @@ export class RoomCrudService {
             [data.id]: {
               light_controller: roomData.light_controller || 'main',
               temp_controller: roomData.temp_controller || 'main',
-              ac_controller: roomData.ac_controller || 'main',
               ir_controller: roomData.ir_controller || 'main',
-              ...(roomData.ir_gpio !== undefined ? { ir_gpio: roomData.ir_gpio } : {})
+              ...(resolvedIrRx !== undefined ? { ir_rx_gpio: resolvedIrRx, ir_gpio: resolvedIrRx } : {}),
+              ...(roomData.ir_tx_gpio !== undefined ? { ir_tx_gpio: roomData.ir_tx_gpio } : {})
             }
           },
           updated_at: new Date().toISOString()
@@ -147,14 +154,16 @@ export class RoomCrudService {
     const hasControllerUpdates =
       updates.light_controller !== undefined ||
       updates.temp_controller !== undefined ||
-      updates.ac_controller !== undefined ||
       updates.ir_controller !== undefined ||
-      updates.ir_gpio !== undefined;
+      updates.ir_gpio !== undefined ||
+      updates.ir_rx_gpio !== undefined ||
+      updates.ir_tx_gpio !== undefined;
     delete payload.light_controller;
     delete payload.temp_controller;
-    delete payload.ac_controller;
     delete payload.ir_controller;
     delete payload.ir_gpio;
+    delete payload.ir_rx_gpio;
+    delete payload.ir_tx_gpio;
 
     const { data, error } = await supabase.from('rooms').update(payload).eq('id', roomId).select().single();
     if (error) {
@@ -168,6 +177,7 @@ export class RoomCrudService {
         if (homeId) q = q.eq('home_id', homeId);
         const { data: ctrlData } = await q.maybeSingle();
         const currentMap = ctrlData?.value && typeof ctrlData.value === 'object' ? ctrlData.value : {};
+        const resolvedIrRx = updates.ir_rx_gpio !== undefined ? updates.ir_rx_gpio : updates.ir_gpio;
         await supabase.from('home_states').upsert({
           home_id: homeId,
           key: 'room_controllers',
@@ -177,9 +187,9 @@ export class RoomCrudService {
               ...(currentMap[roomId] || {}),
               ...(updates.light_controller !== undefined ? { light_controller: updates.light_controller } : {}),
               ...(updates.temp_controller !== undefined ? { temp_controller: updates.temp_controller } : {}),
-              ...(updates.ac_controller !== undefined ? { ac_controller: updates.ac_controller } : {}),
               ...(updates.ir_controller !== undefined ? { ir_controller: updates.ir_controller } : {}),
-              ...(updates.ir_gpio !== undefined ? { ir_gpio: updates.ir_gpio } : {})
+              ...(resolvedIrRx !== undefined ? { ir_rx_gpio: resolvedIrRx, ir_gpio: resolvedIrRx } : {}),
+              ...(updates.ir_tx_gpio !== undefined ? { ir_tx_gpio: updates.ir_tx_gpio } : {})
             }
           },
           updated_at: new Date().toISOString()
@@ -205,9 +215,6 @@ export class RoomCrudService {
       }
       if (room.temp_gpio !== null && room.temp_gpio !== undefined) {
         await this.registry.unregisterSensor(`sensor-temp-${room.temp_gpio}`, false);
-      }
-      if (room.ac_gpio !== null && room.ac_gpio !== undefined) {
-        await this.registry.unregisterSensor(`sensor-ac-${room.ac_gpio}`, false);
       }
     }
 

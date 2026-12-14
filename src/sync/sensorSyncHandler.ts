@@ -49,7 +49,7 @@ export class SensorSyncHandler {
   }
 
   /**
-   * Connect to Supabase, query all rooms and sensor fields (light_gpio, temp_gpio, ac_gpio),
+   * Connect to Supabase, query all rooms and sensor fields (light_gpio, temp_gpio, ir_rx_gpio, ir_tx_gpio),
    * map them to BCM GPIO numbers and physical header pins, and synchronize with SensorRegistry.
    */
   public async syncSensorsFromSupabase(): Promise<{
@@ -124,7 +124,6 @@ export class SensorSyncHandler {
       const roomCtrl = ctrlMap[room.id] || {};
       const lightCtrl = room.light_controller || roomCtrl.light_controller || 'main';
       const tempCtrl = room.temp_controller || roomCtrl.temp_controller || 'main';
-      const acCtrl = room.ac_controller || roomCtrl.ac_controller || 'main';
       const irCtrl = room.ir_controller || roomCtrl.ir_controller || 'main';
       const irRxGpioVal =
         room.ir_rx_gpio !== undefined && room.ir_rx_gpio !== null && room.ir_rx_gpio !== ''
@@ -223,49 +222,7 @@ export class SensorSyncHandler {
         }
       }
 
-      // C. Room AC Power Relay (ac_gpio)
-      if (room.ac_gpio !== null && room.ac_gpio !== undefined && room.ac_gpio !== '') {
-        const bcmGpio = parseInt(String(room.ac_gpio), 10);
-        if (!isNaN(bcmGpio)) {
-          const pin = getPinByBcmGpio(bcmGpio);
-          if (pin) {
-            const sensorId = `sensor-ac-relay-${bcmGpio}`;
-            const local = isLocalPi(acCtrl);
-            if (local) activeSensorIds.add(sensorId);
-
-            discoveredMappings.push({
-              id: sensorId,
-              name: `${room.name} AC Power Relay`,
-              type: 'relay',
-              bcmGpio,
-              pinNumber: pin.pinNumber,
-              pinName: pin.name,
-              roomId: room.id,
-              roomName: room.name,
-              property: 'ac_gpio',
-              controller: acCtrl,
-              state: { power: Boolean(room.ac_power) },
-              status: 'active',
-              lastUpdated: room.updated_at || room.created_at
-            });
-
-            if (local) {
-              await this.ensureRegistered({
-                id: sensorId,
-                name: `${room.name} AC Power Relay (GPIO ${bcmGpio})`,
-                type: 'relay',
-                pinNumber: pin.pinNumber,
-                bcmGpio,
-                pollIntervalMs: 0,
-                enabled: true,
-                options: { activeLow: false, isAcRelay: true, roomId: room.id, roomName: room.name, source: 'supabase', initialPower: Boolean(room.ac_power) }
-              });
-            }
-          }
-        }
-      }
-
-      // D. Room Digital IR Sensor (Receiver ir_rx_gpio + Transmitter ir_tx_gpio)
+      // C. Room Digital IR Sensor (Receiver ir_rx_gpio + Transmitter ir_tx_gpio)
       const parsedTxGpio =
         irTxGpioVal !== null && irTxGpioVal !== undefined && irTxGpioVal !== '' && !isNaN(parseInt(String(irTxGpioVal), 10))
           ? parseInt(String(irTxGpioVal), 10)
@@ -352,7 +309,6 @@ export class SensorSyncHandler {
       if (
         (sensor.id.startsWith('sensor-relay-') ||
          sensor.id.startsWith('sensor-temp-') ||
-         sensor.id.startsWith('sensor-ac-relay-') ||
          sensor.id.startsWith('sensor-ir-')) &&
         !activeSensorIds.has(sensor.id)
       ) {
@@ -386,7 +342,7 @@ export class SensorSyncHandler {
 
   public async assignRoomSensor(
     roomId: string,
-    property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio',
+    property: 'light_gpio' | 'temp_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio',
     bcmGpio: number | null,
     controller?: string
   ): Promise<boolean> {
@@ -414,9 +370,7 @@ export class SensorSyncHandler {
             ? 'light_controller'
             : property === 'temp_gpio'
               ? 'temp_controller'
-              : property === 'ac_gpio'
-                ? 'ac_controller'
-                : 'ir_controller';
+              : 'ir_controller';
         await this.supabase.from('home_states').upsert({
           home_id: homeId,
           key: 'room_controllers',
@@ -444,13 +398,11 @@ export class SensorSyncHandler {
     assignments: {
       light_gpio?: number | null;
       temp_gpio?: number | null;
-      ac_gpio?: number | null;
       ir_gpio?: number | null;
       ir_rx_gpio?: number | null;
       ir_tx_gpio?: number | null;
       light_controller?: string;
       temp_controller?: string;
-      ac_controller?: string;
       ir_controller?: string;
     }
   ): Promise<boolean> {
@@ -459,7 +411,6 @@ export class SensorSyncHandler {
     const updates: Record<string, any> = { updated_at: new Date().toISOString() };
     if (assignments.light_gpio !== undefined) updates.light_gpio = assignments.light_gpio;
     if (assignments.temp_gpio !== undefined) updates.temp_gpio = assignments.temp_gpio;
-    if (assignments.ac_gpio !== undefined) updates.ac_gpio = assignments.ac_gpio;
 
     if (Object.keys(updates).length > 1) {
       const { error } = await this.supabase.from('rooms').update(updates).eq('id', roomId);
@@ -469,7 +420,6 @@ export class SensorSyncHandler {
     const hasCtrl =
       assignments.light_controller !== undefined ||
       assignments.temp_controller !== undefined ||
-      assignments.ac_controller !== undefined ||
       assignments.ir_controller !== undefined ||
       assignments.ir_gpio !== undefined ||
       assignments.ir_rx_gpio !== undefined ||
@@ -491,7 +441,6 @@ export class SensorSyncHandler {
               ...(currentMap[roomId] || {}),
               ...(assignments.light_controller ? { light_controller: assignments.light_controller } : {}),
               ...(assignments.temp_controller ? { temp_controller: assignments.temp_controller } : {}),
-              ...(assignments.ac_controller ? { ac_controller: assignments.ac_controller } : {}),
               ...(assignments.ir_controller ? { ir_controller: assignments.ir_controller } : {}),
               ...(resolvedRx !== undefined ? { ir_rx_gpio: resolvedRx, ir_gpio: resolvedRx } : {}),
               ...(assignments.ir_tx_gpio !== undefined ? { ir_tx_gpio: assignments.ir_tx_gpio } : {})

@@ -86,7 +86,7 @@ describe('IrSensor (Raspberry Pi Dual-Pin RX/TX IR Sensor Driver)', () => {
           return {
             select: () => ({
               eq: async () => ({
-                data: [{ id: 'room-ir-1', name: 'Kitchen', light_gpio: null, temp_gpio: null, ac_gpio: null }],
+                data: [{ id: 'room-ir-1', name: 'Kitchen', light_gpio: null, temp_gpio: null }],
                 error: null
               })
             })

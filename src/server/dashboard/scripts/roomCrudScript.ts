@@ -114,11 +114,13 @@ export const roomCrudScript = `
       
       const lightVal = document.getElementById('create-room-light-gpio').value;
       const tempVal = document.getElementById('create-room-temp-gpio').value;
-      const acVal = document.getElementById('create-room-ac-gpio').value;
+      const irRxVal = document.getElementById('create-room-ir-rx-gpio').value;
+      const irTxVal = document.getElementById('create-room-ir-tx-gpio').value;
 
       const light_gpio = lightVal !== '' ? parseInt(lightVal, 10) : null;
       const temp_gpio = tempVal !== '' ? parseInt(tempVal, 10) : null;
-      const ac_gpio = acVal !== '' ? parseInt(acVal, 10) : null;
+      const ir_rx_gpio = irRxVal !== '' ? parseInt(irRxVal, 10) : null;
+      const ir_tx_gpio = irTxVal !== '' ? parseInt(irTxVal, 10) : null;
 
       const btn = document.getElementById('create-room-submit-btn');
       if (btn) {
@@ -142,7 +144,8 @@ export const roomCrudScript = `
             camera_stream_url,
             light_gpio,
             temp_gpio,
-            ac_gpio
+            ir_rx_gpio,
+            ir_tx_gpio
           })
         });
 
@@ -186,10 +189,12 @@ export const roomCrudScript = `
       }
       const l = document.getElementById('edit-room-light-gpio');
       const t = document.getElementById('edit-room-temp-gpio');
-      const a = document.getElementById('edit-room-ac-gpio');
+      const rx = document.getElementById('edit-room-ir-rx-gpio');
+      const tx = document.getElementById('edit-room-ir-tx-gpio');
       if (l) l.innerHTML = buildOpts(room.light_gpio);
       if (t) t.innerHTML = buildOpts(room.temp_gpio);
-      if (a) a.innerHTML = buildOpts(room.ac_gpio);
+      if (rx) rx.innerHTML = buildOpts(room.ir_rx_gpio ?? room.ir_gpio ?? null);
+      if (tx) tx.innerHTML = buildOpts(room.ir_tx_gpio);
     }
 
     function openEditRoomModal(roomId) {
@@ -276,11 +281,13 @@ export const roomCrudScript = `
       
       const lightVal = document.getElementById('edit-room-light-gpio').value;
       const tempVal = document.getElementById('edit-room-temp-gpio').value;
-      const acVal = document.getElementById('edit-room-ac-gpio').value;
+      const irRxVal = document.getElementById('edit-room-ir-rx-gpio').value;
+      const irTxVal = document.getElementById('edit-room-ir-tx-gpio').value;
 
       const light_gpio = lightVal !== '' ? parseInt(lightVal, 10) : null;
       const temp_gpio = tempVal !== '' ? parseInt(tempVal, 10) : null;
-      const ac_gpio = acVal !== '' ? parseInt(acVal, 10) : null;
+      const ir_rx_gpio = irRxVal !== '' ? parseInt(irRxVal, 10) : null;
+      const ir_tx_gpio = irTxVal !== '' ? parseInt(irTxVal, 10) : null;
 
       const btn = document.getElementById('edit-room-save-btn');
       if (btn) {
@@ -304,7 +311,8 @@ export const roomCrudScript = `
             camera_stream_url,
             light_gpio,
             temp_gpio,
-            ac_gpio
+            ir_rx_gpio,
+            ir_tx_gpio
           })
         });
 

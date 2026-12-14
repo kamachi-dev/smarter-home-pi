@@ -240,7 +240,7 @@ export const pinHeaderScript = `
         unassignBtn.classList.remove('hidden');
         unassignBtn.onclick = async () => {
           if (!confirm('Unassign this sensor from GPIO ' + pin.bcmGpio + ' in Supabase?')) return;
-          const prop = assigned.name.includes('AC') ? 'ac_gpio' : assigned.type === 'temperature' ? 'temp_gpio' : 'light_gpio';
+          const prop = assigned.type === 'ir' ? 'ir_rx_gpio' : assigned.type === 'temperature' ? 'temp_gpio' : 'light_gpio';
           await fetch('/api/pins/assign', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

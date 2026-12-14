@@ -9,6 +9,7 @@ import { LightingSyncHandler } from './lightingSyncHandler.js';
 import { TemperatureSyncHandler } from './temperatureSyncHandler.js';
 import { AcSyncHandler } from './acSyncHandler.js';
 import { SensorSyncHandler } from './sensorSyncHandler.js';
+import { syncAndMapRooms } from './roomCameraSyncHelper.js';
 import { config } from '../config/env.js';
 import fs from 'fs';
 import path from 'path';
@@ -154,7 +155,7 @@ export class SmarterHomeSync {
       this.supabase
         .channel('pi-rooms-sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, (payload) => {
-          console.log('[SmarterHomeSync] Received Supabase Realtime rooms update, refreshing room cameras, lights & AC relays...');
+          console.log('[SmarterHomeSync] Received Supabase Realtime rooms update, refreshing room cameras, lights & IR AC transmitters...');
           if (payload.new) {
             this.lightingSync.handleRoomRecordUpdate(payload.new);
             this.acSync.handleRoomRecordUpdate(payload.new);
@@ -174,8 +175,9 @@ export class SmarterHomeSync {
               id: payload.roomId,
               name: payload.roomName,
               ac_power: payload.power,
-              ac_gpio: payload.ac_gpio,
               ir_tx_gpio: payload.ir_tx_gpio,
+              ir_rx_gpio: payload.ir_rx_gpio,
+              ir_controller: payload.ir_controller,
               temperature: payload.temperature,
             });
           }
@@ -284,78 +286,20 @@ export class SmarterHomeSync {
 
     if (rooms && Array.isArray(rooms)) {
       try {
-        const mappedRooms = rooms.map(room => {
-          const isRpi = room.camera_ip === 'rpi-camera' || room.camera_type === 'rpi' || (room.camera_stream_url && room.camera_stream_url.startsWith('rpicam'));
-          const isTapo = !isRpi && (room.camera_enabled || Boolean(room.camera_ip));
-          return {
-            ...room,
-            camera_type: isRpi ? 'rpi' : (isTapo ? 'tapo' : 'none')
-          };
-        });
+        const homeId = await this.getLinkedHomeId();
+        const mappedRooms = await syncAndMapRooms(rooms, this.registry, this.supabase, homeId);
         this.cachedRooms = mappedRooms;
         try { fs.writeFileSync(cachedRoomsDiskPath, JSON.stringify(mappedRooms, null, 2), 'utf8'); } catch {}
         this.registry.emit('rooms_updated', mappedRooms);
-        for (const room of mappedRooms) {
-          const camSensorId = `sensor-cam-${room.id}`;
-          const isRpi = room.camera_type === 'rpi';
-          if (room.camera_enabled && (isRpi || room.camera_ip)) {
-            let realStreamUrl: string;
-            let cameraType: 'rpi' | 'tapo';
-            if (isRpi) {
-              realStreamUrl = 'rpicam://0';
-              cameraType = 'rpi';
-            } else {
-              const hasAuth = Boolean(room.camera_username && room.camera_password);
-              const authPrefix = hasAuth
-                ? `${encodeURIComponent(room.camera_username)}:${encodeURIComponent(room.camera_password)}@`
-                : (room.camera_username ? `${encodeURIComponent(room.camera_username)}@` : '');
-              realStreamUrl = room.camera_stream_url || `rtsp://${authPrefix}${room.camera_ip}:554/stream1`;
-              cameraType = 'tapo';
-            }
-
-            const existing = this.registry.getSensor(camSensorId);
-            const needsUpdate = !existing || 
-              existing.config.options?.streamUrl !== realStreamUrl || 
-              existing.config.options?.cameraType !== cameraType;
-
-            if (needsUpdate) {
-              console.log(`[SmarterHomeSync] 📹 Initializing ${cameraType.toUpperCase()} camera for "${room.name}" -> [${realStreamUrl}]`);
-              await this.registry.registerSensor({
-                id: camSensorId,
-                name: `${room.name} Camera`,
-                type: 'camera',
-                pollIntervalMs: 2000,
-                enabled: true,
-                options: {
-                  roomId: room.id,
-                  cameraType,
-                  ip: room.camera_ip,
-                  user: room.camera_username,
-                  password: room.camera_password,
-                  streamUrl: realStreamUrl
-                }
-              }, false);
-            }
-          } else {
-            const existing = this.registry.getSensor(camSensorId);
-            if (existing) {
-              await this.registry.unregisterSensor(camSensorId, false);
-            }
-          }
-        }
-
-        if (this.registry.getSensor('sensor-cam-1')) {
-          await this.registry.unregisterSensor('sensor-cam-1', false);
-        }
 
         // Sync room light switch GPIO pin assignments and relays
-        await this.lightingSync.syncRoomsLighting(rooms);
+        await this.lightingSync.syncRoomsLighting(mappedRooms);
 
-        // Sync room AC relay GPIO pin assignments and relays
-        await this.acSync.syncRoomsAc(rooms);
+        // Sync room IR AC receivers & Carrier transmitters (ir_rx_gpio / ir_tx_gpio)
+        await this.acSync.syncRoomsAc(mappedRooms);
 
         // Sync room temperature sensor GPIO pin assignments (e.g. DHT22 on GPIO 4)
-        await this.temperatureSync.syncRoomsTemperature(rooms);
+        await this.temperatureSync.syncRoomsTemperature(mappedRooms);
 
         // Sync all hardware sensors & GPIO pin mapping via SensorSyncHandler
         await this.sensorSync.syncSensorsFromSupabase();

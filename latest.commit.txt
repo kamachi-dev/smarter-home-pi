@@ -1,7 +1,6 @@
-feat(climate): add local dashboard Carrier AC test switch, fix AC OFF sync, and clean server console to [IR-TX] logs only
+refactor(climate): remove AC relay GPIO in favor of IR RX/TX AC control
 
-- Silence all non-[IR-TX] server console logs and disable Fastify request logger in src/index.ts so only [IR-TX] transmit logs print on the server terminal
-- Format CarrierIrTransmitter output with clean [IR-TX] server console line showing GPIO, power, temp, mode, fan, hex, pulses, encoder, and backend
-- Add Carrier AC Test Switch (Master + per-room switches, temp/mode selectors) to local Pi dashboard (html.ts, acControlScript.ts, clientScript.ts) backed by POST /api/rooms/:id/ac/power and POST /api/ac/master
-- Fix AC OFF/ON sync across AcSyncHandler (relays + Carrier IR + Supabase rooms.ac_power + home_states.acPower) and listen for ac_toggle / ac_master_toggle broadcasts in SmarterHomeSync
-- Add unit tests covering Climate thermostat/mode/fan updates and AC OFF test switches
+- Removed all ac_gpio, ac_controller, sensor-ac-relay-*, and isAcRelay RelaySensor handling from AcSyncHandler, SensorSyncHandler, RoomCrudService, LightingSyncHandler, SmarterHomeSync, server/routes/{rooms,api}.ts, and src/types/index.ts.
+- Updated AcSyncHandler to drive air conditioning exclusively via CarrierIrTransmitter (ir_tx_gpio / ir_controller) and CarrierIrReceiver (ir_rx_gpio / ir_gpio) with MQTT sub-controller forwarding and Supabase ac_power sync.
+- Replaced AC Power Relay selectors in local Pi dashboard modals & scripts (roomModals, modalScript, roomCrudScript, acControlScript, pinHeaderScript, telemetryScript) with IR Receiver RX (ir_rx_gpio) and IR Transmitter TX (ir_tx_gpio) controls.
+- Extracted syncAndMapRooms into src/sync/roomCameraSyncHelper.ts so all source files stay under 500 lines and updated unit tests (sensorSyncHandler.test.ts, carrierIrTransmitter.test.ts, irSensor.test.ts).

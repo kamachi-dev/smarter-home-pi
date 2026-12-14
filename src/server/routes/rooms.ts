@@ -33,7 +33,8 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
       camera_enabled?: boolean;
       light_gpio?: number | null;
       temp_gpio?: number | null;
-      ac_gpio?: number | null;
+      ir_rx_gpio?: number | null;
+      ir_tx_gpio?: number | null;
     };
   }>('/api/rooms', async (request, reply) => {
     const body = request.body;
@@ -121,13 +122,13 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
   // POST /api/rooms/:id/sensors - Configure hardware sensors & GPIO pins for a room
   server.post<{
     Params: { id: string };
-    Body: { light_gpio?: number | null; temp_gpio?: number | null; ac_gpio?: number | null; ir_gpio?: number | null; ir_rx_gpio?: number | null; ir_tx_gpio?: number | null; ir_controller?: string };
+    Body: { light_gpio?: number | null; temp_gpio?: number | null; ir_gpio?: number | null; ir_rx_gpio?: number | null; ir_tx_gpio?: number | null; ir_controller?: string };
   }>('/api/rooms/:id/sensors', async (request, reply) => {
     const { id: roomId } = request.params;
-    const { light_gpio, temp_gpio, ac_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller } = request.body || {};
+    const { light_gpio, temp_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller } = request.body || {};
     try {
       const sensorSync = syncGateway.getSensorSync();
-      await sensorSync.configureRoomSensors(roomId, { light_gpio, temp_gpio, ac_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller });
+      await sensorSync.configureRoomSensors(roomId, { light_gpio, temp_gpio, ir_gpio, ir_rx_gpio, ir_tx_gpio, ir_controller });
       await syncGateway.syncRoomsFromSupabase();
       const rooms = await syncGateway.getRooms();
       return {
@@ -143,7 +144,7 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
 
   // POST /api/pins/assign - Assign or reassign a room's hardware sensor to a GPIO pin
   server.post<{
-    Body: { roomId: string; property: 'light_gpio' | 'temp_gpio' | 'ac_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio'; bcmGpio: number | null; controller?: string };
+    Body: { roomId: string; property: 'light_gpio' | 'temp_gpio' | 'ir_gpio' | 'ir_rx_gpio' | 'ir_tx_gpio'; bcmGpio: number | null; controller?: string };
   }>('/api/pins/assign', async (request, reply) => {
     const { roomId, property, bcmGpio, controller } = request.body || {};
     if (!roomId || !property) {
@@ -186,7 +187,7 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
     }
   });
 
-  // POST /api/rooms/:id/ac/power - Toggle a single room's AC (Relay + Carrier IR TX + Supabase sync)
+  // POST /api/rooms/:id/ac/power - Toggle a single room's AC (Carrier IR TX + Supabase sync)
   server.post<{
     Params: { id: string };
     Body: { power: boolean; temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' };
@@ -207,7 +208,7 @@ export const roomRoutes: FastifyPluginAsync = async (server: FastifyInstance) =>
     }
   });
 
-  // POST /api/ac/master - Master AC test switch for all rooms (Relay + Carrier IR TX + Supabase sync)
+  // POST /api/ac/master - Master AC test switch for all rooms (Carrier IR TX + Supabase sync)
   server.post<{
     Body: { power: boolean; temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' };
   }>('/api/ac/master', async (request, reply) => {

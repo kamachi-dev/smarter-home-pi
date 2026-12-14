@@ -301,9 +301,7 @@ export const apiRoutes: FastifyPluginAsync = async (server: FastifyInstance) => 
 
     const targetRoomId = roomId || targetRelay.config.options?.roomId;
     if (targetRoomId) {
-      const isAc = Boolean(targetRelay.config.options?.isAcRelay);
-      const field = isAc ? 'ac_power' : 'lights_power';
-      syncGateway.getSensorSync().updateRoomPower(targetRoomId, field, nextPower).catch(() => {});
+      syncGateway.getSensorSync().updateRoomPower(targetRoomId, 'lights_power', nextPower).catch(() => {});
     }
 
     return {

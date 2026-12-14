@@ -54,7 +54,7 @@ describe('SensorSyncHandler & Supabase GPIO Mapping Tests', () => {
         name: 'Living Room',
         light_gpio: 17,
         temp_gpio: 4,
-        ac_gpio: 22,
+        ir_rx_gpio: 22,
         lights_power: true,
         temperature: 24.2,
         humidity: 48,
@@ -65,7 +65,7 @@ describe('SensorSyncHandler & Supabase GPIO Mapping Tests', () => {
         name: 'Kitchen',
         light_gpio: 27,
         temp_gpio: null,
-        ac_gpio: null,
+        ir_rx_gpio: null,
         lights_power: false
       }
     ];
@@ -156,11 +156,11 @@ describe('SensorSyncHandler & Supabase GPIO Mapping Tests', () => {
     assert.strictEqual(livingTemp.pinNumber, 7);
     assert.strictEqual(livingTemp.type, 'temperature');
 
-    // Verify Living Room AC Relay (GPIO 22 -> Pin 15)
-    const livingAc = result.supabaseSensors.find(s => s.bcmGpio === 22 && s.property === 'ac_gpio');
-    assert.ok(livingAc, 'Living Room AC Relay on GPIO 22 must be discovered');
-    assert.strictEqual(livingAc.pinNumber, 15);
-    assert.strictEqual(livingAc.type, 'relay');
+    // Verify Living Room IR Receiver (GPIO 22 -> Pin 15)
+    const livingIrRx = result.supabaseSensors.find(s => s.bcmGpio === 22 && s.property === 'ir_rx_gpio');
+    assert.ok(livingIrRx, 'Living Room IR Receiver on GPIO 22 must be discovered');
+    assert.strictEqual(livingIrRx.pinNumber, 15);
+    assert.strictEqual(livingIrRx.type, 'ir');
 
     // Verify Kitchen Light (GPIO 27 -> Pin 13)
     const kitchenLight = result.supabaseSensors.find(s => s.bcmGpio === 27 && s.property === 'light_gpio');
@@ -317,10 +317,11 @@ describe('SensorSyncHandler & Supabase GPIO Mapping Tests', () => {
       name: 'Balcony',
       light_gpio: 23,
       temp_gpio: 24,
-      ac_gpio: 25,
+      ir_rx_gpio: 25,
+      ir_tx_gpio: 26,
       light_controller: 'sub-node-01', // On sub-controller
       temp_controller: 'main',        // On main hub
-      ac_controller: 'sub-node-01'   // On sub-controller
+      ir_controller: 'sub-node-01'    // On sub-controller
     });
 
     const handler = new SensorSyncHandler({

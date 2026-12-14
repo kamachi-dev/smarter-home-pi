@@ -312,7 +312,7 @@ export class LightingSyncHandler {
 
     // Fallback: only if no specific GPIO could be determined, find exact sensor ID or matching room in options
     for (const sensor of this.registry.getAllSensors()) {
-      if (sensor instanceof RelaySensor && !sensor.config.options?.isAcRelay) {
+      if (sensor instanceof RelaySensor) {
         const opt = sensor.config.options || {};
         const sensorRoomId = (opt.roomId || '').toLowerCase().replace(/[\s_-]/g, '');
         const sensorRoomName = (opt.roomName || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -328,6 +328,6 @@ export class LightingSyncHandler {
 
   public getRelayByGpio(bcmGpio: number): RelaySensor | undefined {
     return this.activeRelayMap.get(bcmGpio) ||
-      (this.registry.getAllSensors().find(s => s.type === 'relay' && s.bcmGpio === bcmGpio && !s.config.options?.isAcRelay) as RelaySensor | undefined);
+      (this.registry.getAllSensors().find(s => s.type === 'relay' && s.bcmGpio === bcmGpio) as RelaySensor | undefined);
   }
 }

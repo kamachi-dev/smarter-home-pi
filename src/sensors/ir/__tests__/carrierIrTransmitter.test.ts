@@ -40,7 +40,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     assert.equal(sig.pulsesUs.length, 131);
   });
 
-  it('transmits Carrier AC IR command via AcSyncHandler when AC power relay toggles', async () => {
+  it('transmits Carrier AC IR command via AcSyncHandler when ac_power toggles', async () => {
     process.env.NODE_ENV = 'test';
     const registered = new Map<string, any>();
     const mockRegistry: any = {
@@ -70,7 +70,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
                   maybeSingle: async () => ({
                     data: {
                       value: {
-                        'room-master': { ac_controller: 'main', ir_controller: 'main', ir_tx_gpio: 23 },
+                        'room-master': { ir_controller: 'main', ir_tx_gpio: 23 },
                       },
                     },
                     error: null,
@@ -91,7 +91,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     });
 
     await handler.syncRoomsAc([
-      { id: 'room-master', name: 'Master Bedroom', ac_gpio: 27, ac_power: false, temperature: 24 },
+      { id: 'room-master', name: 'Master Bedroom', ac_power: false, temperature: 24 },
     ]);
 
     const beforeCount = CarrierIrTransmitter.getInstance().getStats().txCount;
@@ -100,7 +100,6 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     handler.handleRoomRecordUpdate({
       id: 'room-master',
       name: 'Master Bedroom',
-      ac_gpio: 27,
       ac_power: true,
       temperature: 23,
     });
@@ -115,7 +114,6 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     handler.handleRoomRecordUpdate({
       id: 'room-master',
       name: 'Master Bedroom',
-      ac_gpio: 27,
       ac_power: false,
     });
 
@@ -171,7 +169,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
                   maybeSingle: async () => ({
                     data: {
                       value: {
-                        'room-living': { ac_controller: 'main', ir_controller: 'main', ir_rx_gpio: 22, ir_tx_gpio: 23 },
+                        'room-living': { ir_controller: 'main', ir_rx_gpio: 22, ir_tx_gpio: 23 },
                       },
                     },
                     error: null,
@@ -201,7 +199,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
       getLinkedHomeId: async () => 'home-1',
     });
 
-    await handler.syncRoomsAc([{ id: 'room-living', name: 'Living Room', ac_gpio: null, ac_power: false }]);
+    await handler.syncRoomsAc([{ id: 'room-living', name: 'Living Room', ac_power: false }]);
 
     // Simulate receiving the Carrier ON pulse train on GPIO 22
     const rxEvent = handler.ingestIrPulsesForRoom('room-living', encodedOn.pulsesUs);
@@ -224,29 +222,39 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
       irlingoSymbolsToPulses,
     } = await import('../irlingoCodec.js');
 
-    // 1. Encode ON (23°C, cool, auto) via real IRLingo binary
-    const irlingoOn = encodeCarrierWithIrlingo({ power: true, temperature: 23, mode: 'cool', fan: 'auto' });
-    assert.ok(irlingoOn, 'Expected IRLingo binary to encode Carrier ON command');
-    assert.equal(irlingoOn.engine, 'irlingo');
-    assert.equal(irlingoOn.hexCode, '0xB2BF50');
-    assert.equal(irlingoOn.pulsesUs.length, 199);
+    const canRunArm64Binary = process.platform === 'linux' && process.arch === 'arm64';
 
-    // Decode IRLingo's own output pulses (with ±12% jitter) using IRLingo JSON profile
-    const jittered = irlingoOn.pulsesUs.map((us, i) => Math.round(us * (i % 2 === 0 ? 1.12 : 0.88)));
-    const decodedOn = decodeCarrierWithIrlingoProfile(jittered);
-    assert.ok(decodedOn);
-    assert.equal(decodedOn.power, true);
-    assert.equal(decodedOn.temperature, 23);
-    assert.equal(decodedOn.mode, 'cool');
-    assert.equal(decodedOn.hexCode, '0xB2BF50');
+    if (canRunArm64Binary) {
+      // 1. Encode ON (23°C, cool, auto) via real IRLingo binary
+      const irlingoOn = encodeCarrierWithIrlingo({ power: true, temperature: 23, mode: 'cool', fan: 'auto' });
+      assert.ok(irlingoOn, 'Expected IRLingo binary to encode Carrier ON command');
+      assert.equal(irlingoOn.engine, 'irlingo');
+      assert.equal(irlingoOn.hexCode, '0xB2BF50');
+      assert.equal(irlingoOn.pulsesUs.length, 199);
 
-    // 2. Encode OFF via real IRLingo binary
-    const irlingoOff = encodeCarrierWithIrlingo({ power: false });
-    assert.ok(irlingoOff);
-    assert.equal(irlingoOff.hexCode, '0xB27BE0');
-    const decodedOff = decodeCarrierWithIrlingoProfile(irlingoOff.pulsesUs);
-    assert.ok(decodedOff);
-    assert.equal(decodedOff.power, false);
+      // Decode IRLingo's own output pulses (with ±12% jitter) using IRLingo JSON profile
+      const jittered = irlingoOn.pulsesUs.map((us, i) => Math.round(us * (i % 2 === 0 ? 1.12 : 0.88)));
+      const decodedOn = decodeCarrierWithIrlingoProfile(jittered);
+      assert.ok(decodedOn);
+      assert.equal(decodedOn.power, true);
+      assert.equal(decodedOn.temperature, 23);
+      assert.equal(decodedOn.mode, 'cool');
+      assert.equal(decodedOn.hexCode, '0xB2BF50');
+
+      // 2. Encode OFF via real IRLingo binary
+      const irlingoOff = encodeCarrierWithIrlingo({ power: false });
+      assert.ok(irlingoOff);
+      assert.equal(irlingoOff.hexCode, '0xB27BE0');
+      const decodedOff = decodeCarrierWithIrlingoProfile(irlingoOff.pulsesUs);
+      assert.ok(decodedOff);
+      assert.equal(decodedOff.power, false);
+    } else {
+      // Built-in fallback verification on non-ARM64/non-Linux development hosts
+      const builtinOn = encodeCarrierAcSignal({ power: true, temperature: 23, mode: 'cool', fan: 'auto' });
+      assert.equal(builtinOn.hexCode, '0xB2BF50');
+      const builtinOff = encodeCarrierAcSignal({ power: false });
+      assert.equal(builtinOff.hexCode, '0xB27BE0');
+    }
 
     // 3. Validate decoder against every official real-world capture in hvac_carrier_mca.json
     const profile = loadIrlingoProfile('hvac_carrier_mca');
@@ -276,8 +284,8 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
                   maybeSingle: async () => ({
                     data: {
                       value: {
-                        'room-on': { ac_controller: 'main', ir_controller: 'main', ir_tx_gpio: 23 },
-                        'room-off': { ac_controller: 'main', ir_controller: 'main', ir_tx_gpio: 24 },
+                        'room-on': { ir_controller: 'main', ir_tx_gpio: 23 },
+                        'room-off': { ir_controller: 'main', ir_tx_gpio: 24 },
                       },
                     },
                     error: null,
@@ -298,8 +306,8 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     });
 
     await handler.syncRoomsAc([
-      { id: 'room-on', name: 'Living Room', ac_gpio: null, ac_power: true },
-      { id: 'room-off', name: 'Guest Room', ac_gpio: null, ac_power: false },
+      { id: 'room-on', name: 'Living Room', ac_power: true },
+      { id: 'room-off', name: 'Guest Room', ac_power: false },
     ]);
 
     // Changing thermostat to 20°C should only transmit to room-on (GPIO 23), not room-off (GPIO 24)
@@ -307,7 +315,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     assert.equal(sentTemp, 1);
     const lastAfterTemp = CarrierIrTransmitter.getInstance().getStats().lastResult;
     assert.equal(lastAfterTemp?.txBcmGpio, 23);
-    assert.equal(lastAfterTemp?.encoder, 'irlingo');
+    assert.equal(lastAfterTemp?.encoder, process.platform === 'linux' && process.arch === 'arm64' ? 'irlingo' : 'builtin');
     assert.equal(lastAfterTemp?.signal.options.temperature, 20);
 
     // Changing mode to 'dry' and fanSpeed to 'medium' should re-transmit with updated Carrier code
