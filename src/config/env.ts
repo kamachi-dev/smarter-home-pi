@@ -60,7 +60,11 @@ export const config: AppConfig = {
   configFilePath: process.env.CONFIG_FILE_PATH || path.resolve(dataDir, 'sensors.config.json'),
   enrolledFacesPath: process.env.ENROLLED_FACES_PATH || path.resolve(dataDir, 'enrolled_faces.json'),
   modelsPath: process.env.MODELS_PATH || path.resolve(process.cwd(), 'models'),
-  isSimulatedHardware: process.env.FORCE_SIMULATION === 'true' || process.platform !== 'linux',
+  isSimulatedHardware:
+    process.env.FORCE_SIMULATION === 'true' ||
+    process.env.SIMULATE_HARDWARE === 'true' ||
+    process.platform !== 'linux' ||
+    (process.env.NODE_ENV === 'test' && process.env.HARDWARE_TESTS !== 'true'),
   tapoCameraIp: process.env.TAPO_CAMERA_IP || '',
   tapoCameraUser: process.env.TAPO_CAMERA_USER || 'CapstoneCam2',
   tapoCameraPassword: process.env.TAPO_CAMERA_PASSWORD || 'OliverSoriano',

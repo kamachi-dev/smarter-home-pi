@@ -5,18 +5,23 @@ import { CarrierAcCommandOptions } from '../sensors/ir/carrierAcEncoder.js';
 import { CarrierIrReceiver, CarrierAcStatusEvent } from '../sensors/ir/irReceiver.js';
 import { MqttBridgeService } from './mqttBridge.js';
 import { config } from '../config/env.js';
+import {
+  AcFan,
+  AcMode,
+  RoomAcMapping,
+  RoomAcState,
+  clampAcTemp,
+  dispatchCarrierIrStatusTelemetry,
+  isSameRoomAcState,
+  normalizeAcFan,
+  normalizeAcMode,
+  parseGpioNumber,
+} from './acSyncHelper.js';
 
 export interface AcSyncOptions {
   supabase: SupabaseClient | null;
   registry: SensorRegistry;
   getLinkedHomeId: () => Promise<string | null>;
-}
-
-interface RoomAcMapping {
-  irController: string;
-  irTxGpio: number | null;
-  irRxGpio: number | null;
-  roomName?: string;
 }
 
 export class AcSyncHandler {
@@ -26,9 +31,10 @@ export class AcSyncHandler {
   private irReceivers: Map<string, CarrierIrReceiver> = new Map(); // roomId -> CarrierIrReceiver
   private roomControllerMap: Map<string, RoomAcMapping> = new Map();
   private lastKnownAcPower: Map<string, boolean> = new Map();
+  private lastKnownAcState: Map<string, RoomAcState> = new Map();
   private currentAcTemp: number = 24;
-  private currentAcMode: 'cool' | 'dry' | 'auto' | 'heat' | 'fan' = 'cool';
-  private currentFanSpeed: 'auto' | 'low' | 'med' | 'high' = 'auto';
+  private currentAcMode: AcMode = 'cool';
+  private currentFanSpeed: AcFan = 'auto';
 
   constructor(options: AcSyncOptions) {
     this.supabase = options.supabase;
@@ -59,9 +65,29 @@ export class AcSyncHandler {
   }
 
   private parseGpio(raw: unknown): number | null {
-    if (raw === null || raw === undefined || raw === '') return null;
-    const parsed = parseInt(String(raw), 10);
-    return isNaN(parsed) ? null : parsed;
+    return parseGpioNumber(raw);
+  }
+
+  private clampTemp(raw: unknown, fallback: number = this.currentAcTemp): number {
+    return clampAcTemp(raw, fallback);
+  }
+
+  private normalizeMode(raw: unknown, fallback: AcMode = this.currentAcMode): AcMode {
+    return normalizeAcMode(raw, fallback);
+  }
+
+  private normalizeFan(raw: unknown, fallback: AcFan = this.currentFanSpeed): AcFan {
+    return normalizeAcFan(raw, fallback);
+  }
+
+  private shouldSkipDuplicateTx(roomId: string, next: Omit<RoomAcState, 'timestamp'>): boolean {
+    const prev = this.lastKnownAcState.get(roomId);
+    return Boolean(isSameRoomAcState(prev, next) && Date.now() - prev!.timestamp < 1500);
+  }
+
+  private recordAcState(roomId: string, next: Omit<RoomAcState, 'timestamp'>): void {
+    this.lastKnownAcPower.set(roomId, next.power);
+    this.lastKnownAcState.set(roomId, { ...next, timestamp: Date.now() });
   }
 
   private dispatchCarrierIr(
@@ -149,14 +175,24 @@ export class AcSyncHandler {
         this.irReceivers.delete(room.id);
       }
 
-      const prevPower = room.id ? this.lastKnownAcPower.get(room.id) : undefined;
+      const prevState = room.id ? this.lastKnownAcState.get(room.id) : undefined;
       if (room.id && typeof room.ac_power === 'boolean') {
-        this.lastKnownAcPower.set(room.id, room.ac_power);
-        if (prevPower !== undefined && prevPower !== room.ac_power && irTxGpio !== null) {
+        const nextState: Omit<RoomAcState, 'timestamp'> = {
+          power: room.ac_power,
+          temp: this.clampTemp(room.ac_temp ?? room.targetTemperature, this.currentAcTemp),
+          mode: this.normalizeMode(room.ac_mode, this.currentAcMode),
+          fan: this.normalizeFan(room.ac_fan, this.currentFanSpeed),
+        };
+        const changed = prevState !== undefined && !isSameRoomAcState(prevState, nextState);
+        const deduped = this.shouldSkipDuplicateTx(room.id, nextState);
+        this.recordAcState(room.id, nextState);
+
+        if (changed && !deduped && irTxGpio !== null) {
           this.dispatchCarrierIr(room.id, irController, irTxGpio, {
-            power: room.ac_power,
-            temperature: typeof room.temperature === 'number' ? room.temperature : 24,
-            mode: 'cool',
+            power: nextState.power,
+            temperature: nextState.temp,
+            mode: nextState.mode,
+            fan: nextState.fan,
           });
         }
       }
@@ -164,8 +200,8 @@ export class AcSyncHandler {
   }
 
   /**
-   * Handle Realtime UPDATE/INSERT from `rooms` table:
-   * transmits a Carrier AC 38kHz IR command on ir_tx_gpio when ac_power changes.
+   * Handle Realtime UPDATE/INSERT or explicit `ac_toggle` broadcast for a room:
+   * transmits a Carrier AC 38kHz IR command on ir_tx_gpio when AC settings change.
    */
   public handleRoomRecordUpdate(room: any): void {
     if (!room) return;
@@ -175,15 +211,33 @@ export class AcSyncHandler {
 
     const irController = (room.ir_controller || mapped?.irController || 'main').toLowerCase();
     const irTxGpio = this.parseGpio(room.ir_tx_gpio) ?? (mapped?.irTxGpio ?? null);
+    const roomKey = room.id || room.name || 'room';
+    const prevState = this.lastKnownAcState.get(roomKey);
 
     if (typeof room.ac_power === 'boolean') {
-      if (room.id) this.lastKnownAcPower.set(room.id, room.ac_power);
+      const nextState: Omit<RoomAcState, 'timestamp'> = {
+        power: room.ac_power,
+        temp: this.clampTemp(room.ac_temp ?? room.targetTemperature, prevState?.temp ?? this.currentAcTemp),
+        mode: this.normalizeMode(room.ac_mode, prevState?.mode ?? this.currentAcMode),
+        fan: this.normalizeFan(room.ac_fan, prevState?.fan ?? this.currentFanSpeed),
+      };
+
+      const isExplicitBroadcast = Boolean(room.forceEmit);
+      if (this.shouldSkipDuplicateTx(roomKey, nextState)) {
+        return;
+      }
+      if (!isExplicitBroadcast && isSameRoomAcState(prevState, nextState)) {
+        return;
+      }
+
+      this.recordAcState(roomKey, nextState);
 
       if (irTxGpio !== null) {
-        this.dispatchCarrierIr(room.id || room.name || 'room', irController, irTxGpio, {
-          power: room.ac_power,
-          temperature: typeof room.temperature === 'number' ? room.temperature : 24,
-          mode: 'cool',
+        this.dispatchCarrierIr(roomKey, irController, irTxGpio, {
+          power: nextState.power,
+          temperature: nextState.temp,
+          mode: nextState.mode,
+          fan: nextState.fan,
         });
       }
     }
@@ -229,66 +283,26 @@ export class AcSyncHandler {
    * updated Carrier AC 38kHz IR commands to all rooms whose AC is ON (or all IR-enabled rooms on `acPower`).
    */
   public handleClimateStateUpdate(key: string, value: any): number {
-    let changed = false;
-
     if (key === 'acTemp' && typeof value === 'number' && !isNaN(value)) {
-      const clamped = Math.max(17, Math.min(30, Math.round(value)));
-      if (clamped !== this.currentAcTemp) {
-        this.currentAcTemp = clamped;
-        changed = true;
-      }
-    } else if (key === 'acMode' && typeof value === 'string') {
-      const norm = value.toLowerCase() as 'cool' | 'dry' | 'auto' | 'heat' | 'fan';
-      if (['cool', 'dry', 'auto', 'heat', 'fan'].includes(norm) && norm !== this.currentAcMode) {
-        this.currentAcMode = norm;
-        changed = true;
-      }
-    } else if (key === 'fanSpeed' && typeof value === 'string') {
+      const clamped = this.clampTemp(value, this.currentAcTemp);
+      if (clamped === this.currentAcTemp) return 0;
+      return this.handleMasterAcCommand({ temperature: clamped });
+    }
+    if (key === 'acMode' && typeof value === 'string') {
+      const norm = this.normalizeMode(value, this.currentAcMode);
+      if (norm === this.currentAcMode || !['cool', 'dry', 'auto', 'heat', 'fan'].includes(value.toLowerCase())) return 0;
+      return this.handleMasterAcCommand({ mode: norm });
+    }
+    if (key === 'fanSpeed' && typeof value === 'string') {
       const lower = value.toLowerCase();
-      const mappedFan = (lower === 'medium' ? 'med' : lower) as 'auto' | 'low' | 'med' | 'high';
-      if (['auto', 'low', 'med', 'high'].includes(mappedFan) && mappedFan !== this.currentFanSpeed) {
-        this.currentFanSpeed = mappedFan;
-        changed = true;
-      }
-    } else if (key === 'acPower' && typeof value === 'boolean') {
-      changed = true;
+      const mapped = lower === 'medium' ? 'med' : lower;
+      if (!['auto', 'low', 'med', 'high'].includes(mapped) || mapped === this.currentFanSpeed) return 0;
+      return this.handleMasterAcCommand({ fan: mapped });
     }
-
-    if (!changed) return 0;
-
-    let sentCount = 0;
-    const visitedRooms = new Set<string>();
-
-    for (const [roomKey, mapping] of Array.from(this.roomControllerMap.entries())) {
-      const dedupeKey = `${mapping.roomName || roomKey}:${mapping.irTxGpio ?? 'none'}`;
-      if (visitedRooms.has(dedupeKey)) continue;
-
-      const isRoomOn = this.lastKnownAcPower.get(roomKey);
-      if (key === 'acPower') {
-        visitedRooms.add(dedupeKey);
-        this.lastKnownAcPower.set(roomKey, Boolean(value));
-        if (mapping.irTxGpio !== null) {
-          this.dispatchCarrierIr(roomKey, mapping.irController, mapping.irTxGpio, {
-            power: Boolean(value),
-            temperature: this.currentAcTemp,
-            mode: this.currentAcMode,
-            fan: this.currentFanSpeed,
-          });
-          sentCount += 1;
-        }
-      } else if (isRoomOn === true && mapping.irTxGpio !== null) {
-        visitedRooms.add(dedupeKey);
-        this.dispatchCarrierIr(roomKey, mapping.irController, mapping.irTxGpio, {
-          power: true,
-          temperature: this.currentAcTemp,
-          mode: this.currentAcMode,
-          fan: this.currentFanSpeed,
-        });
-        sentCount += 1;
-      }
+    if (key === 'acPower' && typeof value === 'boolean') {
+      return this.handleMasterAcCommand({ power: value });
     }
-
-    return sentCount;
+    return 0;
   }
 
   /**
@@ -300,11 +314,11 @@ export class AcSyncHandler {
     power: boolean,
     opts?: { temperature?: number; mode?: 'cool' | 'dry' | 'auto' | 'heat' | 'fan'; fan?: 'auto' | 'low' | 'med' | 'high' }
   ): Promise<{ success: boolean; roomId: string; power: boolean; irResult: IrTransmitResult | boolean }> {
-    const temp = typeof opts?.temperature === 'number' ? opts.temperature : this.currentAcTemp;
-    const mode = opts?.mode || this.currentAcMode;
-    const fan = opts?.fan || this.currentFanSpeed;
+    const temp = this.clampTemp(opts?.temperature, this.currentAcTemp);
+    const mode = this.normalizeMode(opts?.mode, this.currentAcMode);
+    const fan = this.normalizeFan(opts?.fan, this.currentFanSpeed);
 
-    this.lastKnownAcPower.set(roomId, power);
+    this.recordAcState(roomId, { power, temp, mode, fan });
     const mapped = this.roomControllerMap.get(roomId);
 
     let irResult: IrTransmitResult | boolean = false;
@@ -320,7 +334,10 @@ export class AcSyncHandler {
     if (this.supabase) {
       const now = new Date().toISOString();
       try {
-        await this.supabase.from('rooms').update({ ac_power: power, updated_at: now }).eq('id', roomId);
+        await this.supabase
+          .from('rooms')
+          .update({ ac_power: power, ac_temp: temp, ac_mode: mode, ac_fan: fan, updated_at: now })
+          .eq('id', roomId);
         const anyOn = Array.from(this.lastKnownAcPower.values()).some(Boolean);
         const homeId = await this.getLinkedHomeId();
         if (homeId) {
@@ -373,61 +390,95 @@ export class AcSyncHandler {
   }
 
   /**
+   * Apply a unified master AC command (power, temperature, mode, fan) across IR-enabled rooms
+   * as a single combined Carrier AC 38kHz IR command per room.
+   */
+  public handleMasterAcCommand(payload: {
+    power?: boolean;
+    temperature?: number;
+    ac_temp?: number;
+    mode?: string;
+    ac_mode?: string;
+    fan?: string;
+    ac_fan?: string;
+    forceEmit?: boolean;
+  }): number {
+    if (!payload) return 0;
+    const rawTemp = payload.temperature ?? payload.ac_temp;
+    const rawMode = payload.mode ?? payload.ac_mode;
+    const rawFan = payload.fan ?? payload.ac_fan;
+
+    if (rawTemp !== undefined && rawTemp !== null) {
+      this.currentAcTemp = this.clampTemp(rawTemp, this.currentAcTemp);
+    }
+    if (rawMode !== undefined && rawMode !== null) {
+      this.currentAcMode = this.normalizeMode(rawMode, this.currentAcMode);
+    }
+    if (rawFan !== undefined && rawFan !== null) {
+      this.currentFanSpeed = this.normalizeFan(rawFan, this.currentFanSpeed);
+    }
+
+    let sentCount = 0;
+    const visitedRooms = new Set<string>();
+
+    for (const [roomKey, mapping] of Array.from(this.roomControllerMap.entries())) {
+      const dedupeKey = `${mapping.roomName || roomKey}:${mapping.irTxGpio ?? 'none'}`;
+      if (visitedRooms.has(dedupeKey) || mapping.irTxGpio === null) continue;
+      visitedRooms.add(dedupeKey);
+
+      const prevPower = this.lastKnownAcPower.get(roomKey) ?? false;
+      const targetPower = typeof payload.power === 'boolean' ? payload.power : prevPower;
+      if (typeof payload.power !== 'boolean' && !prevPower) continue;
+
+      const nextState: Omit<RoomAcState, 'timestamp'> = {
+        power: targetPower,
+        temp: this.currentAcTemp,
+        mode: this.currentAcMode,
+        fan: this.currentFanSpeed,
+      };
+      if (this.shouldSkipDuplicateTx(roomKey, nextState)) continue;
+
+      this.recordAcState(roomKey, nextState);
+      this.dispatchCarrierIr(roomKey, mapping.irController, mapping.irTxGpio, {
+        power: nextState.power,
+        temperature: nextState.temp,
+        mode: nextState.mode,
+        fan: nextState.fan,
+      });
+      sentCount += 1;
+    }
+
+    return sentCount;
+  }
+
+  /**
    * Syncs decoded Carrier AC status captured by the IR receiver back to Supabase & dashboard.
    */
   public async handleCarrierIrStatusReceived(event: CarrierAcStatusEvent): Promise<void> {
-    this.lastKnownAcPower.set(event.roomId, event.power);
+    const temp = this.clampTemp(event.temperature, this.currentAcTemp);
+    const mode = this.normalizeMode(event.mode, this.currentAcMode);
+    const fan = this.normalizeFan(event.fan, this.currentFanSpeed);
 
-    // 1. Update room ac_power in Supabase so dashboard reflects real AC status
+    // Record received state before updating Supabase so Realtime echoes don't re-blast IR
+    this.recordAcState(event.roomId, { power: event.power, temp, mode, fan });
+
+    // 1. Update room ac_power, ac_temp, ac_mode, ac_fan in Supabase so dashboard reflects real AC status
     if (this.supabase) {
       try {
         await this.supabase
           .from('rooms')
-          .update({ ac_power: event.power, updated_at: event.timestamp })
+          .update({
+            ac_power: event.power,
+            ac_temp: temp,
+            ac_mode: mode,
+            ac_fan: fan,
+            updated_at: event.timestamp,
+          })
           .eq('id', event.roomId);
       } catch {}
     }
 
     // 2. Broadcast ir_ac_status over MQTT and POST to smarter-home /api/pi/telemetry
-    const payload = {
-      source: 'raspberry-pi-ir-rx',
-      type: 'ir_ac_status',
-      sensorId: `sensor-ir-${event.rxBcmGpio}`,
-      sensorName: `${event.roomName} Carrier IR Receiver`,
-      data: {
-        brand: event.brand,
-        protocol: event.protocol,
-        power: event.power,
-        temperature: event.temperature,
-        mode: event.mode,
-        fan: event.fan,
-        hexCode: event.hexCode,
-        roomId: event.roomId,
-        location: event.roomName,
-        rxBcmGpio: event.rxBcmGpio,
-        confirmedByRx: true,
-        timestamp: event.timestamp,
-      },
-    };
-
-    if (config.smarterHomeToken) {
-      MqttBridgeService.getInstance().broadcastLocalTelemetry(config.smarterHomeToken, payload);
-    }
-
-    if (config.smarterHomeApiUrl && Boolean(config.smarterHomeApiUrl)) {
-      try {
-        const targetUrl = `${config.smarterHomeApiUrl.replace(/\/$/, '')}/api/pi/telemetry`;
-        await fetch(targetUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-pi-token': config.smarterHomeToken,
-            'x-pi-api-key': config.smarterHomeApiKey,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(2500),
-        });
-      } catch {}
-    }
+    await dispatchCarrierIrStatusTelemetry(event);
   }
 }

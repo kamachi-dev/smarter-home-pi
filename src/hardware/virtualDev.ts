@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { config } from '../config/env.js';
 
 /**
  * Hardware Device & Sysfs Virtualization Manager
@@ -17,7 +18,11 @@ export class VirtualHardwareManager {
 
   private constructor() {
     this.virtualRoot = path.resolve(process.cwd(), 'data', 'virtual_hardware');
-    this.isPhysicalRPi = process.platform === 'linux' && fs.existsSync('/sys/bus/w1') && fs.existsSync('/dev/gpiomem');
+    this.isPhysicalRPi =
+      process.platform === 'linux' &&
+      !config.isSimulatedHardware &&
+      fs.existsSync('/sys/bus/w1') &&
+      fs.existsSync('/dev/gpiomem');
     this.initEnvironment();
   }
 
@@ -72,7 +77,9 @@ export class VirtualHardwareManager {
       fs.mkdirSync(w1Dir, { recursive: true });
 
       this.updateVirtualW1Slave(w1Dir);
-      this.startW1BackgroundEmulation(w1Dir);
+      if (process.env.NODE_ENV !== 'test') {
+        this.startW1BackgroundEmulation(w1Dir);
+      }
 
       console.log('[VirtualHardware] Virtual hardware device tree initialized successfully');
     } catch (err) {
@@ -100,17 +107,18 @@ export class VirtualHardwareManager {
     this.w1UpdateTimer = setInterval(() => {
       this.updateVirtualW1Slave(w1Dir);
     }, 2000);
+    this.w1UpdateTimer.unref();
   }
 
   public get1WireDevicesPath(): string {
-    if (fs.existsSync('/sys/bus/w1/devices')) {
+    if (this.isPhysicalRPi && fs.existsSync('/sys/bus/w1/devices')) {
       return '/sys/bus/w1/devices';
     }
     return path.join(this.virtualRoot, 'sys', 'bus', 'w1', 'devices');
   }
 
   public getGpioSysfsPath(): string {
-    if (fs.existsSync('/sys/class/gpio')) {
+    if (this.isPhysicalRPi && fs.existsSync('/sys/class/gpio')) {
       return '/sys/class/gpio';
     }
     return path.join(this.virtualRoot, 'sys', 'class', 'gpio');

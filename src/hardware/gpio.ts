@@ -15,9 +15,11 @@ export class GpioManager {
 
   private constructor() {
     this.virtualHardware = VirtualHardwareManager.getInstance();
-    this.hasPinctrl = process.platform === 'linux' && fs.existsSync('/usr/bin/pinctrl');
+    this.hasPinctrl = process.platform === 'linux' && !config.isSimulatedHardware && fs.existsSync('/usr/bin/pinctrl');
     this.isLinuxHardware = process.platform === 'linux' && (this.hasPinctrl || fs.existsSync('/sys/class/gpio')) && !config.isSimulatedHardware;
-    this.sysfsPath = this.isLinuxHardware && fs.existsSync('/sys/class/gpio') ? '/sys/class/gpio' : this.virtualHardware.getGpioSysfsPath();
+    this.sysfsPath = this.isLinuxHardware && fs.existsSync('/sys/class/gpio')
+      ? '/sys/class/gpio'
+      : path.join(this.virtualHardware.getVirtualRoot(), 'sys', 'class', 'gpio');
     console.log(`[GpioManager] Initialized in ${this.isLinuxHardware ? (this.hasPinctrl ? 'NATIVE RASPBERRY PI PINCTRL' : 'NATIVE LINUX SYSFS') : 'SIMULATION/EMULATED'} mode (Sysfs: ${this.sysfsPath})`);
   }
 
@@ -36,7 +38,7 @@ export class GpioManager {
     this.exportedPins.add(bcmGpio);
     this.simulatedPinStates.set(bcmGpio, { direction, value: 0 });
 
-    if (this.hasPinctrl) {
+    if (this.isLinuxHardware && this.hasPinctrl) {
       try {
         const mode = direction === 'out' ? 'op' : 'ip';
         execSync(`/usr/bin/pinctrl set ${bcmGpio} ${mode}`, { stdio: 'ignore' });
@@ -67,7 +69,7 @@ export class GpioManager {
     this.exportedPins.delete(bcmGpio);
     this.simulatedPinStates.delete(bcmGpio);
 
-    if (this.hasPinctrl) {
+    if (this.isLinuxHardware && this.hasPinctrl) {
       try {
         execSync(`/usr/bin/pinctrl set ${bcmGpio} ip`, { stdio: 'ignore' });
         return true;
@@ -86,7 +88,7 @@ export class GpioManager {
   }
 
   public readPin(bcmGpio: number): number {
-    if (this.hasPinctrl) {
+    if (this.isLinuxHardware && this.hasPinctrl) {
       try {
         const out = execSync(`/usr/bin/pinctrl get ${bcmGpio}`, { encoding: 'utf8' }).trim();
         if (out.includes('| hi')) return 1;
@@ -113,7 +115,7 @@ export class GpioManager {
     state.value = value;
     this.simulatedPinStates.set(bcmGpio, state);
 
-    if (this.hasPinctrl) {
+    if (this.isLinuxHardware && this.hasPinctrl) {
       try {
         const drive = value === 1 ? 'dh' : 'dl';
         execSync(`/usr/bin/pinctrl set ${bcmGpio} op ${drive}`, { stdio: 'ignore' });

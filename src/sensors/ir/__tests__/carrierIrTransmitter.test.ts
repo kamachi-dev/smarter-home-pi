@@ -96,12 +96,15 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
 
     const beforeCount = CarrierIrTransmitter.getInstance().getStats().txCount;
 
-    // Toggle AC ON via Realtime room update
+    // Toggle AC ON via Realtime room update (using ac_temp, ignoring ambient temperature)
     handler.handleRoomRecordUpdate({
       id: 'room-master',
       name: 'Master Bedroom',
       ac_power: true,
-      temperature: 23,
+      ac_temp: 23,
+      ac_mode: 'cool',
+      ac_fan: 'auto',
+      temperature: 29,
     });
 
     const statsAfterOn = CarrierIrTransmitter.getInstance().getStats();
@@ -109,6 +112,18 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     assert.equal(statsAfterOn.lastResult?.txBcmGpio, 23);
     assert.equal(statsAfterOn.lastResult?.signal.options.power, true);
     assert.equal(statsAfterOn.lastResult?.signal.options.temperature, 23);
+
+    // Rapid duplicate broadcast/DB echo with identical state must not fire a second IR blast
+    handler.handleRoomRecordUpdate({
+      id: 'room-master',
+      name: 'Master Bedroom',
+      ac_power: true,
+      ac_temp: 23,
+      ac_mode: 'cool',
+      ac_fan: 'auto',
+      forceEmit: true,
+    });
+    assert.equal(CarrierIrTransmitter.getInstance().getStats().txCount, beforeCount + 1);
 
     // Toggle AC OFF
     handler.handleRoomRecordUpdate({
@@ -121,6 +136,21 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     assert.equal(statsAfterOff.txCount, beforeCount + 2);
     assert.equal(statsAfterOff.lastResult?.signal.options.power, false);
     assert.equal(statsAfterOff.lastResult?.signal.hexCode, '0xB27BE0');
+
+    // Unified master command sends a single combined command per room
+    const masterSent = handler.handleMasterAcCommand({
+      power: true,
+      temperature: 21,
+      mode: 'dry',
+      fan: 'high',
+    });
+    assert.equal(masterSent, 1);
+    const statsAfterMaster = CarrierIrTransmitter.getInstance().getStats();
+    assert.equal(statsAfterMaster.txCount, beforeCount + 3);
+    assert.equal(statsAfterMaster.lastResult?.signal.options.power, true);
+    assert.equal(statsAfterMaster.lastResult?.signal.options.temperature, 21);
+    assert.equal(statsAfterMaster.lastResult?.signal.options.mode, 'dry');
+    assert.equal(statsAfterMaster.lastResult?.signal.options.fan, 'high');
   });
 
   it('decodes TX -> RX round-trip Carrier pulses (with ±15% jitter) and syncs ac_power back to Supabase', async () => {
@@ -157,8 +187,8 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     // 4. Reject random noise / corrupted pulses
     assert.equal(decodeCarrierAcPulses([100, 200, 300]), null);
 
-    // 5. Full AcSyncHandler RX -> Supabase rooms.ac_power syncback
-    const roomUpdates: Array<{ id: string; ac_power: boolean }> = [];
+    // 5. Full AcSyncHandler RX -> Supabase rooms.ac_power/ac_temp/ac_mode/ac_fan syncback (without TX echo)
+    const roomUpdates: Array<{ id: string; ac_power: boolean; ac_temp?: number; ac_mode?: string; ac_fan?: string }> = [];
     const mockSupabase: any = {
       from: (table: string) => {
         if (table === 'home_states') {
@@ -183,7 +213,13 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
           return {
             update: (payload: any) => ({
               eq: async (_col: string, id: string) => {
-                roomUpdates.push({ id, ac_power: payload.ac_power });
+                roomUpdates.push({
+                  id,
+                  ac_power: payload.ac_power,
+                  ac_temp: payload.ac_temp,
+                  ac_mode: payload.ac_mode,
+                  ac_fan: payload.ac_fan,
+                });
                 return { error: null };
               },
             }),
@@ -201,6 +237,7 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
 
     await handler.syncRoomsAc([{ id: 'room-living', name: 'Living Room', ac_power: false }]);
 
+    const txCountBeforeRx = CarrierIrTransmitter.getInstance().getStats().txCount;
     // Simulate receiving the Carrier ON pulse train on GPIO 22
     const rxEvent = handler.ingestIrPulsesForRoom('room-living', encodedOn.pulsesUs);
     assert.ok(rxEvent);
@@ -212,6 +249,20 @@ describe('Carrier AC IR Encoder & Transmitter + AcSyncHandler Integration', () =
     assert.equal(roomUpdates.length, 1);
     assert.equal(roomUpdates[0].id, 'room-living');
     assert.equal(roomUpdates[0].ac_power, true);
+    assert.equal(roomUpdates[0].ac_temp, 22);
+    assert.equal(roomUpdates[0].ac_mode, 'cool');
+    assert.equal(roomUpdates[0].ac_fan, 'high');
+
+    // Resulting Supabase Realtime rooms update must NOT re-blast IR TX
+    handler.handleRoomRecordUpdate({
+      id: 'room-living',
+      name: 'Living Room',
+      ac_power: true,
+      ac_temp: 22,
+      ac_mode: 'cool',
+      ac_fan: 'high',
+    });
+    assert.equal(CarrierIrTransmitter.getInstance().getStats().txCount, txCountBeforeRx);
   });
 
   it('encodes with the real IRLingo v3.14.0 CLI and decodes all official hvac_carrier_mca.json test captures', async () => {

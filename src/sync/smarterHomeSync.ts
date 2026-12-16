@@ -175,16 +175,38 @@ export class SmarterHomeSync {
               id: payload.roomId,
               name: payload.roomName,
               ac_power: payload.power,
+              ac_temp: payload.temperature ?? payload.ac_temp,
+              ac_mode: payload.mode ?? payload.ac_mode,
+              ac_fan: payload.fan ?? payload.ac_fan,
               ir_tx_gpio: payload.ir_tx_gpio,
               ir_rx_gpio: payload.ir_rx_gpio,
               ir_controller: payload.ir_controller,
-              temperature: payload.temperature,
+              forceEmit: true,
             });
           }
         })
         .on('broadcast', { event: 'ac_master_toggle' }, ({ payload }) => {
-          if (payload && typeof payload.power === 'boolean') {
-            this.acSync.handleClimateStateUpdate('acPower', payload.power);
+          if (payload && (typeof payload.power === 'boolean' || payload.temperature !== undefined || payload.mode !== undefined || payload.fan !== undefined)) {
+            this.acSync.handleMasterAcCommand(payload);
+          }
+        })
+        .on('broadcast', { event: 'ac_command' }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.roomId) {
+            this.acSync.handleRoomRecordUpdate({
+              id: payload.roomId,
+              name: payload.roomName,
+              ac_power: typeof payload.power === 'boolean' ? payload.power : true,
+              ac_temp: payload.temperature ?? payload.ac_temp,
+              ac_mode: payload.mode ?? payload.ac_mode,
+              ac_fan: payload.fan ?? payload.ac_fan,
+              ir_tx_gpio: payload.ir_tx_gpio,
+              ir_rx_gpio: payload.ir_rx_gpio,
+              ir_controller: payload.ir_controller,
+              forceEmit: true,
+            });
+          } else {
+            this.acSync.handleMasterAcCommand(payload);
           }
         })
         .subscribe();

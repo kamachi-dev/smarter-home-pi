@@ -71,7 +71,11 @@ export class CarrierIrReceiver extends EventEmitter {
 
   public start(): void {
     if (this.worker) return;
-    if (process.platform !== 'linux' || config.isSimulatedHardware || process.env.NODE_ENV === 'test') {
+    if (
+      process.platform !== 'linux' ||
+      config.isSimulatedHardware ||
+      (process.env.NODE_ENV === 'test' && process.env.HARDWARE_TESTS !== 'true')
+    ) {
       return;
     }
 

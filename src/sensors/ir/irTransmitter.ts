@@ -108,7 +108,10 @@ export class CarrierIrTransmitter {
     const timestamp = new Date().toISOString();
     let backend: IrTransmitBackend = 'simulated';
 
-    const allowHardware = process.platform === 'linux' && !config.isSimulatedHardware && process.env.NODE_ENV !== 'test';
+    const allowHardware =
+      process.platform === 'linux' &&
+      !config.isSimulatedHardware &&
+      (process.env.NODE_ENV !== 'test' || process.env.HARDWARE_TESTS === 'true');
 
     if (irlingoSignal?.transmittedByLirc && allowHardware) {
       backend = 'irlingo-lirc';

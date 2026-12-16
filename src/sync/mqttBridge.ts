@@ -14,7 +14,7 @@ export interface MqttBridgeStatus {
 export class MqttBridgeService {
   private static instance: MqttBridgeService;
   private client: MqttClient | null = null;
-  private registry: SensorRegistry;
+  private registry: SensorRegistry | null;
   private getLinkedHomeId: () => Promise<string | null>;
   private status: MqttBridgeStatus = {
     connected: false,
@@ -25,7 +25,7 @@ export class MqttBridgeService {
     lastError: null,
   };
 
-  private constructor(registry: SensorRegistry, getLinkedHomeId: () => Promise<string | null>) {
+  private constructor(registry: SensorRegistry | null, getLinkedHomeId: () => Promise<string | null>) {
     this.registry = registry;
     this.getLinkedHomeId = getLinkedHomeId;
     this.initMqtt();
@@ -33,8 +33,9 @@ export class MqttBridgeService {
 
   public static getInstance(registry?: SensorRegistry, getLinkedHomeId?: () => Promise<string | null>): MqttBridgeService {
     if (!MqttBridgeService.instance) {
+      const isSoftwareTest = process.env.NODE_ENV === 'test' && process.env.HARDWARE_TESTS !== 'true';
       MqttBridgeService.instance = new MqttBridgeService(
-        registry || SensorRegistry.getInstance(),
+        registry || (isSoftwareTest ? null : SensorRegistry.getInstance()),
         getLinkedHomeId || (async () => null)
       );
     }
@@ -42,6 +43,9 @@ export class MqttBridgeService {
   }
 
   private initMqtt(): void {
+    if (process.env.NODE_ENV === 'test' && process.env.HARDWARE_TESTS !== 'true') {
+      return;
+    }
     const brokerUrl = config.mqttBrokerUrl || 'mqtt://localhost:1883';
     try {
       this.client = mqtt.connect(brokerUrl, {

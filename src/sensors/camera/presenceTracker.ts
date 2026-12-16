@@ -79,8 +79,11 @@ export class PresenceTracker {
     }
 
     for (const rec of detectedFaces) {
-      // Stricter face detection: discard low-confidence detections (< 0.70) to prevent false intruder alerts
-      if (rec.conf < 0.70) {
+      // Require >= 0.70 confidence for recognized residents, while allowing unrecognized faces (>= 0.35) to alert
+      if (rec.isRecognized && rec.conf < 0.70) {
+        continue;
+      }
+      if (!rec.isRecognized && rec.conf < 0.35) {
         continue;
       }
       const normalizedName = rec.name.trim();

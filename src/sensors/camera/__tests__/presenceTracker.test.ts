@@ -128,4 +128,31 @@ describe('PresenceTracker (Multi-Person First-Frame & Debounce)', () => {
     assert.strictEqual(returnArrivals.length, 1);
     assert.strictEqual(returnArrivals[0].person, 'Angelo');
   });
+
+  it('should emit unknown/stranger first-frame arrival even at 0.50 confidence and debounce repeats', () => {
+    const tracker = new PresenceTracker(2000);
+    const unknownDetection: FaceDetectionPayload = {
+      detected: true,
+      status: 'unknown',
+      person: 'Unknown Person',
+      confidence: 0.5,
+      timestamp: new Date().toISOString(),
+      faces: [
+        {
+          status: 'unknown',
+          person: 'Unknown Person',
+          confidence: 0.5,
+          box: { x: 40, y: 40, width: 90, height: 90 }
+        }
+      ]
+    };
+
+    const first = tracker.processDetection(unknownDetection, dummyBuffer);
+    assert.strictEqual(first.length, 1);
+    assert.strictEqual(first[0].person, 'Stranger / Unverified Person');
+    assert.strictEqual(first[0].confidence, 0.5);
+
+    const repeat = tracker.processDetection(unknownDetection, dummyBuffer);
+    assert.strictEqual(repeat.length, 0);
+  });
 });

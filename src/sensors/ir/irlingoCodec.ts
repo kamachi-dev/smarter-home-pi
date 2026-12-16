@@ -146,7 +146,11 @@ export function encodeCarrierWithIrlingo(
   ];
 
   // In test/simulated mode, point transmitter to /dev/null so irlingo never attempts hardware /dev/lirc0
-  if (process.env.NODE_ENV === 'test' || process.env.SIMULATE_HARDWARE === 'true') {
+  if (
+    process.env.SIMULATE_HARDWARE === 'true' ||
+    process.env.FORCE_SIMULATION === 'true' ||
+    (process.env.NODE_ENV === 'test' && process.env.HARDWARE_TESTS !== 'true')
+  ) {
     args.push('--transmitter', '/dev/null');
   }
 
